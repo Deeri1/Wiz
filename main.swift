@@ -4,6 +4,7 @@ import Carbon.HIToolbox
 
 @MainActor final class Wiz:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate,ObservableObject {
     let names = ["Mac audio","Microphone","Mac + microphone"]
+    var fast = !UserDefaults.standard.bool(forKey:"standardRecognition")
     @Published var hover = false
     @Published var mode = UserDefaults.standard.integer(forKey:"source")
     @Published var size = UserDefaults.standard.double(forKey:"font").nonzero ?? 23
@@ -75,6 +76,7 @@ import Carbon.HIToolbox
         menu.addItem(.sectionHeader(title:"Audio source"))
         for i in names.indices { _ = add(names[i],#selector(selectSource),i,mode==i) }
         menu.addItem(.separator())
+        _ = add("Low latency",#selector(toggleLatency),-1,fast)
         _ = add(running ? "Show captions":"Preview overlay",#selector(preview))
         _ = add("Reset position and size",#selector(reset))
         _ = add("Smaller text",#selector(changeSize),-2)
@@ -140,6 +142,13 @@ import Carbon.HIToolbox
         UserDefaults.standard.set(mode,forKey:"source")
         if resume { start(clear:false) }
     }
+    @objc func toggleLatency() {
+        let resume = running
+        stop()
+        fast.toggle()
+        UserDefaults.standard.set(!fast, forKey:"standardRecognition")
+        if resume { start(clear:false) }
+    }
     @objc func toggle() { if running { stop() } else { start(clear:true) } }
     func start(clear:Bool) {
         stop()
@@ -155,7 +164,7 @@ import Carbon.HIToolbox
                 }
                 try Task.checkCancellation()
                 for i in mode == 2 ? [0,1]:[mode] {
-                    let channel = Channel()
+                    let channel = Channel(fast:fast)
                     channels.append(channel)
                     let rate = try channel.prepareCapture(mic:i == 1)
                     try await channel.listen(rate:rate,result:{ [weak self] text,final in

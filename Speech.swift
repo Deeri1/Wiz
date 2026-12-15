@@ -9,7 +9,20 @@ struct Problem: LocalizedError {
 final class Channel: @unchecked Sendable {
     let raw = AsyncStream<[Float]>.makeStream(bufferingPolicy: .bufferingNewest(256))
     let input = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(80))
-    let module = SpeechTranscriber(locale: Locale(identifier:"en_US"), preset:.progressiveTranscription)
+    let module: any SpeechModule
+    let fast: Bool
+
+    init(fast: Bool = true) {
+        self.fast = fast
+        let english = Locale(identifier:"en_US")
+        if fast {
+            module = DictationTranscriber(locale:english, contentHints:[],
+                transcriptionOptions:[.punctuation],
+                reportingOptions:[.volatileResults,.frequentFinalization], attributeOptions:[])
+        } else {
+            module = SpeechTranscriber(locale:english, preset:.progressiveTranscription)
+        }
+    }
     lazy var analyzer = SpeechAnalyzer(modules:[module])
     var tasks = [Task<Void,Never>]()
     var tap: SystemAudioTap?
@@ -62,11 +75,13 @@ final class Channel: @unchecked Sendable {
         try await analyzer.prepareToAnalyze(in:target)
         try Task.checkCancellation()
         let output = input.continuation
+        // About two 512-frame callbacks at 48 kHz in low-latency mode.
+        let minimumFrames = Int(rate / (fast ? 50 : 16))
         tasks.append(Task.detached { [chunks = raw.stream] in
             var batch = [Float]()
             for await chunk in chunks {
                 batch += chunk
-                guard batch.count >= Int(rate/16) else { continue }
+                guard batch.count >= minimumFrames else { continue }
                 let n = AVAudioFrameCount(batch.count)
                 guard let src = AVAudioPCMBuffer(pcmFormat:source,frameCapacity:n),
                       let dst = AVAudioPCMBuffer(pcmFormat:target,frameCapacity:AVAudioFrameCount(ceil(Double(n)*target.sampleRate/rate))+8) else { continue }
@@ -88,8 +103,14 @@ final class Channel: @unchecked Sendable {
         })
         tasks.append(Task { [module] in
             do {
-                for try await item in module.results {
-                    await result(String(item.text.characters).trimmingCharacters(in:.whitespacesAndNewlines),item.isFinal)
+                if let module = module as? DictationTranscriber {
+                    for try await item in module.results {
+                        await result(String(item.text.characters).trimmingCharacters(in:.whitespacesAndNewlines),item.isFinal)
+                    }
+                } else if let module = module as? SpeechTranscriber {
+                    for try await item in module.results {
+                        await result(String(item.text.characters).trimmingCharacters(in:.whitespacesAndNewlines),item.isFinal)
+                    }
                 }
             } catch { if !Task.isCancelled { await failure(error) } }
         })

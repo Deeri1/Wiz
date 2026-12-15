@@ -1,4 +1,5 @@
 import AVFoundation
+import Speech
 
 @main struct Test {
   static func main() async throws {
@@ -6,7 +7,8 @@ import AVFoundation
     let buf = AVAudioPCMBuffer(
       pcmFormat: file.processingFormat, frameCapacity: UInt32(file.length))!
     try file.read(into: buf)
-    let channels = [Channel(), Channel()]
+    let fast = CommandLine.arguments.contains("--fast")
+    let channels = [Channel(fast: fast), Channel(fast: fast)]
     for (i, c) in channels.enumerated() {
       try await c.listen(
         rate: file.processingFormat.sampleRate, result: { print(i, $0, $1) }, failure: { print($0) }
@@ -20,6 +22,12 @@ import AVFoundation
       for c in channels { c.raw.continuation.yield(samples) }
       try await Task.sleep(for: .milliseconds(42))
     }
-    for c in channels { c.stop() }
+    for c in channels { c.raw.continuation.finish() }
+    for c in channels {
+      await c.tasks.first?.value
+      try await c.analyzer.finalizeAndFinishThroughEndOfInput()
+      await c.tasks.last?.value
+      c.stop()
+    }
   }
 }

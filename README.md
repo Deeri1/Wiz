@@ -16,6 +16,12 @@ Requires **macOS 26 or later** and **Apple silicon**. No browser extension, acco
 
 Wiz starts with capture off. It has no Dock icon. macOS may need to download the English speech model once.
 
+## Low latency (0.1.1 and later)
+
+Low latency is on by default. Wiz uses Apple's on-device English DictationTranscriber and batches about 20 ms of audio. Turn off **Low latency** in the menu to use the original SpeechTranscriber. The faster mode can use more CPU and make different word or punctuation errors. Switching modes restarts capture and keeps the existing transcript. Neither mode delays playback.
+
+Run `./tools/benchmark.sh` to compare the two modes on three synthetic clips. It measures time from first audible sample to the first provisional result on the main thread, excluding setup, hardware capture and screen rendering. Process CPU time excludes system services. See `build/latency-*.log` for timestamped results.
+
 ## Using the overlay
 
 | To | Action |
