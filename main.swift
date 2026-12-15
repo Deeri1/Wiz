@@ -1,0 +1,203 @@
+import SwiftUI
+import AVFoundation
+import Carbon.HIToolbox
+
+@MainActor final class Wiz:NSObject,NSApplicationDelegate,NSMenuDelegate,ObservableObject {
+    let names = ["Mac audio","Microphone","Mac + microphone"]
+    @Published var hover = false
+    @Published var mode = UserDefaults.standard.integer(forKey:"source")
+    @Published var size = UserDefaults.standard.double(forKey:"font").nonzero ?? 23
+    @Published var shade = UserDefaults.standard.double(forKey:"shade").nonzero ?? 0.48
+    @Published var lines = ["",""]
+    @Published var status = ""
+    @Published var hint = ""
+    var history = [String]()
+    var drafts = ["",""]
+    var hasText:Bool { !history.isEmpty || drafts.contains { !$0.isEmpty } }
+    var channels = [Channel]()
+    var session = 0
+    var setup:Task<Void,Never>?
+    var expiry = [Task<Void,Never>?](repeating:nil,count:2)
+    var running:Bool { setup != nil }
+    let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+    let panel = NSPanel(contentRect:NSRect(x:0,y:0,width:680,height:162),styleMask:[.borderless,.resizable,.nonactivatingPanel],backing:.buffered,defer:false)
+    var shortcut:EventHotKeyRef?
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hidesOnDeactivate = false
+        panel.isFloatingPanel = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.stationary,.ignoresCycle]
+        panel.minSize = NSSize(width:390,height:126)
+        panel.isMovableByWindowBackground = true
+        panel.contentView = NSHostingView(rootView:Overlay(wiz:self))
+        reset()
+        panel.setFrameAutosaveName("WizOverlay")
+        panel.setFrameUsingName("WizOverlay")
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        updateIcon()
+        var spec = EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(),{ _,_,_ in
+            Task { @MainActor in (NSApp.delegate as? Wiz)?.toggle() }
+            return noErr
+        },1,&spec,nil,nil)
+        RegisterEventHotKey(UInt32(kVK_ANSI_C),UInt32(controlKey|optionKey),EventHotKeyID(signature:0x57697a31,id:1),GetApplicationEventTarget(),0,&shortcut)
+        if CommandLine.arguments.contains("--preview") { preview() }
+    }
+    func updateIcon() {
+        item.button?.image = NSImage(systemSymbolName:running ? "captions.bubble.fill":"captions.bubble",accessibilityDescription:"Wiz")
+        item.button?.toolTip = running ? "Wiz • "+status : "Wiz • Captions off"
+    }
+    func menuNeedsUpdate(_ menu:NSMenu) {
+        menu.removeAllItems()
+        func add(_ title:String,_ action:Selector,_ tag:Int = -1,_ checked:Bool = false) -> NSMenuItem {
+            let entry = menu.addItem(withTitle:title,action:action,keyEquivalent:"")
+            entry.target = self
+            entry.tag = tag
+            entry.state = checked ? .on:.off
+            return entry
+        }
+        menu.addItem(.sectionHeader(title:"Wiz  ·  English  ·  On device"))
+        _ = add((running ? "Stop":"Start")+" captions"+(shortcut == nil ? "":"     ⌃⌥C"),#selector(toggle))
+        if hasText { _ = add("Save transcript…",#selector(save)) }
+        menu.addItem(.separator())
+        menu.addItem(.sectionHeader(title:"Audio source"))
+        for i in names.indices { _ = add(names[i],#selector(selectSource),i,mode==i) }
+        menu.addItem(.separator())
+        _ = add(running ? "Show captions":"Preview overlay",#selector(preview))
+        _ = add("Reset position and size",#selector(reset))
+        _ = add("Smaller text",#selector(changeSize),-2)
+        _ = add("Larger text",#selector(changeSize),2)
+        _ = add("Glass opacity",#selector(noop))
+        let sub = NSMenu()
+        menu.items.last!.submenu = sub
+        for (i,title) in ["Light","Medium","Dark"].enumerated() {
+            let e = sub.addItem(withTitle:title,action:#selector(changeShade),keyEquivalent:"")
+            e.tag = [20,48,78][i]
+            e.target = self
+            e.state = Int(round(shade*100)) == e.tag ? .on:.off
+        }
+        menu.addItem(.separator())
+        _ = add("Audio permissions…",#selector(privacy))
+        _ = add("Quit Wiz",#selector(quit))
+    }
+    @objc func noop() {}
+    @objc func privacy() { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!) }
+    @objc func quit() { stop(); NSApp.terminate(nil) }
+    @objc func changeShade(_ sender:NSMenuItem) {
+        shade = Double(sender.tag)/100
+        UserDefaults.standard.set(shade,forKey:"shade")
+    }
+    @objc func changeSize(_ sender:NSMenuItem) { adjust(Double(sender.tag)) }
+    func adjust(_ amount:Double) {
+        size = min(40,max(14,size+amount))
+        UserDefaults.standard.set(size,forKey:"font")
+    }
+    @objc func reset() {
+        guard let frame = NSScreen.main?.visibleFrame else { return }
+        panel.setFrame(NSRect(x:frame.midX-340,y:frame.minY+58,width:680,height:mode == 2 ? 222:162),display:true)
+    }
+    @objc func preview() {
+        if !running {
+            status = "Preview"
+            lines = ["Drag these captions anywhere on your screen. Resize from an edge or corner.",""]
+        }
+        panel.orderFrontRegardless()
+    }
+    @objc func selectSource(_ sender:NSMenuItem) {
+        guard mode != sender.tag else { return }
+        let resume = running
+        stop()
+        mode = sender.tag
+        UserDefaults.standard.set(mode,forKey:"source")
+        if resume { start(clear:false) }
+    }
+    @objc func toggle() { if running { stop() } else { start(clear:true) } }
+    func start(clear:Bool) {
+        stop()
+        let token = session
+        status = names[mode]
+        hint = "Preparing English captions…"
+        if mode == 2 && panel.frame.height < 210 { panel.setContentSize(NSSize(width:panel.frame.width,height:222)) }
+        panel.orderFrontRegardless()
+        setup = Task { [self] in
+            do {
+                if mode != 0 {
+                    guard await AVCaptureDevice.requestAccess(for:.audio) else { throw Problem("Allow Wiz in System Settings → Privacy & Security → Microphone.") }
+                }
+                try Task.checkCancellation()
+                for i in mode == 2 ? [0,1]:[mode] {
+                    let channel = Channel()
+                    channels.append(channel)
+                    let rate = try channel.prepareCapture(mic:i == 1)
+                    try await channel.listen(rate:rate,result:{ [weak self] text,final in
+                        guard let self, token == self.session else { return }
+                        self.receive(i,text,final)
+                    },failure:{ [weak self] error in
+                        if self?.session == token { self?.fail(error) }
+                    })
+                    try Task.checkCancellation()
+                }
+                for c in channels { try c.tap?.start(); try c.engine?.start() }
+                if clear { history.removeAll() }
+                hint = "Listening…"
+                try await Task.sleep(for:.seconds(6))
+                if lines == ["",""] { panel.orderOut(nil) }
+            } catch { if session == token { fail(error) } }
+        }
+        updateIcon()
+    }
+    func fail(_ error:Error) {
+        stop()
+        let alert = NSAlert()
+        alert.messageText = "Wiz couldn’t start captions"
+        alert.informativeText = (error as? TapError)?.description ?? error.localizedDescription
+        NSApp.activate(ignoringOtherApps:true)
+        alert.runModal()
+    }
+    func receive(_ i:Int,_ text:String,_ final:Bool) {
+        guard !text.isEmpty else { return }
+        let line = (i == 0 ? "[Mac] ":"[Mic] ")+text
+        drafts[i] = final ? "":line
+        if final { history.append(line) }
+        lines[i] = text
+        if !panel.isVisible { panel.orderFrontRegardless() }
+        expiry[i]?.cancel()
+        expiry[i] = Task {
+            do { try await Task.sleep(for:.seconds(5)) } catch { return }
+            lines[i] = ""
+            if lines == ["",""] { panel.orderOut(nil) }
+        }
+    }
+    func stop() {
+        session += 1
+        setup?.cancel()
+        setup = nil
+        channels.forEach { $0.stop() }
+        channels.removeAll()
+        expiry.forEach { $0?.cancel() }
+        history += drafts.filter { !$0.isEmpty }
+        drafts = ["",""]
+        lines = ["",""]
+        panel.orderOut(nil)
+        updateIcon()
+    }
+    @objc func save() {
+        let dialog = NSSavePanel()
+        dialog.nameFieldStringValue = "Wiz transcript.txt"
+        dialog.allowedContentTypes = [.plainText]
+        NSApp.activate(ignoringOtherApps:true)
+        guard dialog.runModal() == .OK,let url = dialog.url else { return }
+        do { try (history+drafts.filter { !$0.isEmpty }).joined(separator:"\n").write(to:url,atomically:true,encoding:.utf8) }
+        catch { NSAlert(error:error).runModal() }
+    }
+}
+extension Double { var nonzero:Double? { self == 0 ? nil:self } }
+let app = NSApplication.shared
+let wiz = MainActor.assumeIsolated { Wiz() }
+app.delegate = wiz
+app.setActivationPolicy(.accessory)
+app.run()
