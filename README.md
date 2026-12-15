@@ -4,7 +4,7 @@
 
 English live captions for your Mac. Caption a video, follow a conversation through your microphone, or see both in one floating glass panel. Speech recognition runs on your Mac.
 
-**[Download Wiz for Apple silicon](https://github.com/Deeri1/Wiz/releases/latest/download/Wiz-0.1.0-arm64.dmg)** · [Installation help](Install.md) · [Releases and checksums](https://github.com/Deeri1/Wiz/releases)
+**[Download Wiz for Apple silicon](https://github.com/Deeri1/Wiz/releases/latest/download/Wiz-0.2.0-arm64.dmg)** · [Installation help](Install.md) · [Releases and checksums](https://github.com/Deeri1/Wiz/releases)
 
 Requires **macOS 26 or later** and **Apple silicon**. No browser extension, account, or subscription.
 
@@ -26,7 +26,7 @@ Choose a mode under **Recognition** in the Wiz menu. Each input has its own reco
 | Balanced | Dictation appears in dimmer text. The speech transcriber revises it in place while newer words stay visible. |
 | Accurate | The speech transcriber runs alone. Its first update usually takes longer. |
 
-Balanced is the default on new installations. An explicit Low latency preference from 0.1.1 carries over as Fast or Accurate. Switching recognition modes restarts capture and retains session text. No mode delays playback.
+**Balanced is the default.** Wiz remembers any mode you choose under Recognition. Switching recognition modes restarts capture and retains session text. No mode delays playback.
 
 Balanced uses more processing power and can still misrecognize speech. The engines can disagree on sentence boundaries. Export uses the reviewer's completed phrases and the latest draft for any unfinished speech. Pause briefly before stopping to let corrections arrive.
 

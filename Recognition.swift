@@ -9,9 +9,6 @@ enum Recognition: String, CaseIterable {
     if let raw = defaults.string(forKey: "recognition"), let mode = Recognition(rawValue: raw) {
       return mode
     }
-    if defaults.object(forKey: "standardRecognition") != nil {
-      return defaults.bool(forKey: "standardRecognition") ? .accurate : .fast
-    }
     return .balanced
   }
 }

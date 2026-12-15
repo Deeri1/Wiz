@@ -1,5 +1,7 @@
 # Install Wiz
 
+Balanced recognition is on by default. Open the Wiz menu and choose Fast or Accurate to use a single speech engine.
+
 Wiz requires an Apple silicon Mac (M1 or newer) running macOS 26 or later.
 
 1. Quit any running copy of Wiz. Save your transcript first if you want to keep it.
