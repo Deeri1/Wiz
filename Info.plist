@@ -5,8 +5,9 @@
 <key>CFBundleExecutable</key><string>Wiz</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>CFBundleIconFile</key><string>Wiz.icns</string>
 <key>LSUIElement</key><true/>
 <key>NSAudioCaptureUsageDescription</key><string>Wiz captions audio playing on this Mac using on-device speech recognition.</string>
 <key>NSMicrophoneUsageDescription</key><string>Wiz captions nearby speech when you select a microphone mode.</string>

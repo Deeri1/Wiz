@@ -49,7 +49,11 @@ import Carbon.HIToolbox
             return noErr
         },1,&spec,nil,nil)
         RegisterEventHotKey(UInt32(kVK_ANSI_C),UInt32(controlKey|optionKey),EventHotKeyID(signature:0x57697a31,id:1),GetApplicationEventTarget(),0,&shortcut)
-        if CommandLine.arguments.contains("--preview") { preview() }
+        if CommandLine.arguments.contains("--preview") || !UserDefaults.standard.bool(forKey:"introduced") {
+            preview()
+            lines = ["Press Control–Option–C to start captions, or use the captions bubble in the menu bar.", ""]
+            UserDefaults.standard.set(true,forKey:"introduced")
+        }
     }
     func updateIcon() {
         item.button?.image = NSImage(systemSymbolName:running ? "captions.bubble.fill":"captions.bubble",accessibilityDescription:"Wiz")

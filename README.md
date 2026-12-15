@@ -1,21 +1,47 @@
+<img src="tools/Wiz.png" width="84" alt="Wiz app icon">
+
 # Wiz
 
-Live English captions for Apple silicon Macs running macOS 26 or later. Wiz lives in the menu bar. Capture is off at launch.
+English live captions for your Mac. Caption a video, follow a conversation through your microphone, or see both in one floating glass panel. Speech recognition runs on your Mac.
 
-## Use
+**[Download Wiz for Apple silicon](https://github.com/Deeri1/Wiz/releases/latest/download/Wiz-0.1.0-arm64.dmg)** · [Installation help](Install.md) · [Releases and checksums](https://github.com/Deeri1/Wiz/releases)
 
-1. Open Wiz and click the captions bubble in the menu bar.
-2. Choose Mac audio, Microphone, or Mac + microphone. Use headphones in combined mode to avoid hearing speakers twice.
-3. Choose Start captions or press Control–Option–C. Allow the requested macOS audio permissions. If system sound stays silent, check System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen Wiz.
-4. Drag the title or caption text to move the glass panel. Resize from an edge. Height follows the captions up to the maximum you set by dragging a horizontal edge. Hover for controls. Use Preview overlay to adjust it without recording.
-5. Stop with the same shortcut. Choose Save transcript before starting another session or quitting. Export includes source labels and any provisional text still on screen at stop.
+Requires **macOS 26 or later** and **Apple silicon**. No browser extension, account, or subscription.
 
-Captions disappear after five seconds of inactivity. Session text stays in memory for optional export until the next successful start or quit. Wiz writes no recordings and uses Apple's on-device SpeechAnalyzer. macOS may need a one-time English model download. No account, remote transcription, analytics or update service.
+## Get started
 
-## Build
+1. Open the DMG, drag Wiz into Applications, then launch Wiz. This preview is ad hoc signed and has not been notarized by Apple. See [first-open instructions](Install.md) if macOS blocks it.
+2. Click the **captions bubble** in the menu bar. Choose **Mac audio**, **Microphone**, or **Mac + microphone**.
+3. Choose **Start captions** and allow the requested audio permissions. **Control–Option–C** toggles captions when available.
 
-Install Apple Command Line Tools with a macOS 26 or newer SDK. Run `./build.sh` then `open build/Wiz.app`. This local build uses ad hoc signing. macOS may ask for permissions again after rebuilding. Restart capture after switching audio hardware.
+Wiz starts with capture off. It has no Dock icon. macOS may need to download the English speech model once.
+
+## Using the overlay
+
+| To | Action |
+| --- | --- |
+| Move the panel | Drag the text or the title that appears on hover. |
+| Change its size | Drag an edge. The height follows the text up to the limit you set. |
+| Change contrast or type size | Use Glass opacity or text controls in the menu bar. |
+| Save a transcript | Choose Save transcript during a session or after stopping, before starting another session or quitting. |
+
+Mac audio mixes all playing apps and tabs. Combined mode shows separate Mac and microphone streams. Use headphones to avoid duplicate captions. Wiz does not identify individual speakers. Recognition can make mistakes, and the last words may still be provisional when you stop.
+
+## Privacy
+
+Wiz uses Core Audio, AVAudioEngine and Apple's on-device SpeechAnalyzer. Wiz sends no audio or captions to a server, saves no recordings, and contains no analytics. Captions disappear after five seconds of inactivity. Text stays in memory for export until you quit or start a new session. Only **Save transcript** writes that text to a file. Choose a local folder if you want to avoid cloud sync.
+
+## Build and test
+
+On an Apple silicon Mac with Apple Command Line Tools and the macOS 26 SDK or newer, run the following from the repository root.
+
+```sh
+./build.sh
+open build/Wiz.app
+```
+
+Run `./tools/test.sh` for a two-stream test using synthesized speech and the English model. It does not access the microphone or desktop audio. Run `./package.sh` to create a DMG and SHA-256 checksum in `build/`. Ad hoc builds may need fresh permission grants.
 
 ## Credits
 
-SystemAudioTap.swift adapts Mathieu Jouhet's [Subtitles at dfe4b08](https://github.com/daformat/subtitles/tree/dfe4b08) under the [BSD Zero Clause License](Subtitles-LICENSE). Wiz uses native AppKit and SwiftUI Liquid Glass.
+SystemAudioTap.swift adapts Mathieu Jouhet's [Subtitles at dfe4b08](https://github.com/daformat/subtitles/tree/dfe4b08) under the [BSD Zero Clause License](Subtitles-LICENSE).
