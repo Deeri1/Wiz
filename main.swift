@@ -2,7 +2,7 @@ import SwiftUI
 import AVFoundation
 import Carbon.HIToolbox
 
-@MainActor final class Wiz:NSObject,NSApplicationDelegate,NSMenuDelegate,ObservableObject {
+@MainActor final class Wiz:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate,ObservableObject {
     let names = ["Mac audio","Microphone","Mac + microphone"]
     @Published var hover = false
     @Published var mode = UserDefaults.standard.integer(forKey:"source")
@@ -29,12 +29,16 @@ import Carbon.HIToolbox
         panel.isFloatingPanel = true
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.stationary,.ignoresCycle]
-        panel.minSize = NSSize(width:390,height:126)
+        panel.minSize = NSSize(width:360,height:38)
+        panel.delegate = self
         panel.isMovableByWindowBackground = true
-        panel.contentView = NSHostingView(rootView:Overlay(wiz:self))
-        reset()
+        let host = NSHostingView(rootView:Overlay(wiz:self))
+        host.sizingOptions = []
+        panel.contentView = host
+        positionPanel()
         panel.setFrameAutosaveName("WizOverlay")
         panel.setFrameUsingName("WizOverlay")
+        panel.heightLimit = UserDefaults.standard.double(forKey:"heightLimit").nonzero ?? 190
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -96,9 +100,26 @@ import Carbon.HIToolbox
         size = min(40,max(14,size+amount))
         UserDefaults.standard.set(size,forKey:"font")
     }
+    private var initialHeight: CGFloat = 0
+    func windowWillStartLiveResize(_ notification: Notification) {
+        initialHeight = panel.frame.height
+    }
+    func windowDidEndLiveResize(_ notification: Notification) {
+        if abs(initialHeight - panel.frame.height) > 1 {
+            panel.heightLimit = max(52, panel.frame.height - (hover ? 27 : 0))
+            UserDefaults.standard.set(panel.heightLimit,forKey:"heightLimit")
+        }
+        panel.fit(panel.measuredHeight, hovered:hover)
+    }
     @objc func reset() {
+        panel.heightLimit = 190
+        UserDefaults.standard.removeObject(forKey:"heightLimit")
+        positionPanel()
+    }
+    func positionPanel() {
         guard let frame = NSScreen.main?.visibleFrame else { return }
-        panel.setFrame(NSRect(x:frame.midX-340,y:frame.minY+58,width:680,height:mode == 2 ? 222:162),display:true)
+        panel.setFrame(NSRect(x:frame.midX-340,y:frame.minY+58,width:680,height:76),display:true)
+        panel.fit(panel.measuredHeight, hovered:hover)
     }
     @objc func preview() {
         if !running {
@@ -121,7 +142,7 @@ import Carbon.HIToolbox
         let token = session
         status = names[mode]
         hint = "Preparing English captions…"
-        if mode == 2 && panel.frame.height < 210 { panel.setContentSize(NSSize(width:panel.frame.width,height:222)) }
+
         panel.orderFrontRegardless()
         setup = Task { [self] in
             do {
