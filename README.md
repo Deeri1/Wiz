@@ -8,7 +8,11 @@ English live captions for your Mac. Caption a video, follow a conversation throu
 
 Requires **macOS 26 or later** and **Apple silicon**. No browser extension, account, or subscription.
 
+![Wiz displaying separate Mac and microphone captions with provisional words in dimmer text](docs/images/captions.png)
+
 ## Get started
+
+<img align="right" src="docs/images/menu.png" width="228" alt="Wiz menu with Mac + microphone and Balanced selected">
 
 1. Open the DMG, drag Wiz into Applications, then launch Wiz. This preview is ad hoc signed and has not been notarized by Apple. See [first-open instructions](Install.md) if macOS blocks it.
 2. Click the **captions bubble** in the menu bar. Choose **Mac audio**, **Microphone**, or **Mac + microphone**.
@@ -16,7 +20,7 @@ Requires **macOS 26 or later** and **Apple silicon**. No browser extension, acco
 
 Wiz starts with capture off. It has no Dock icon. macOS may need to download the English speech model once.
 
-## Recognition modes (0.2.0)
+## Recognition modes
 
 Choose a mode under **Recognition** in the Wiz menu. Each input has its own recognition session.
 
@@ -30,9 +34,15 @@ Choose a mode under **Recognition** in the Wiz menu. Each input has its own reco
 
 Balanced uses more processing power and can still misrecognize speech. The engines can disagree on sentence boundaries. Export uses the reviewer's completed phrases and the latest draft for any unfinished speech. Pause briefly before stopping to let corrections arrive.
 
+<br clear="right">
+
 Run `./tools/benchmark.sh` to compare all three modes on three synthetic clips. It measures time from first audible sample to first provisional result on the main thread, excluding setup, hardware capture and screen rendering. Process CPU time excludes system services. See `build/latency-*.log` for timestamped results.
 
 ## Using the overlay
+
+Hover over the captions to reveal the text size, save, and stop controls.
+
+![Wiz showing its title bar and controls on hover](docs/images/controls.png)
 
 | To | Action |
 | --- | --- |
