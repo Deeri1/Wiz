@@ -12,14 +12,18 @@ import AVFoundation
     guard let onset = audio.firstIndex(where: { abs($0) > 0.003 }) else {
       throw Problem("No speech sample")
     }
-    let channel = Channel(fast: CommandLine.arguments.contains("--fast"))
+    let channel = Channel(
+      mode: CommandLine.arguments.contains("--fast")
+        ? .fast : CommandLine.arguments.contains("--balanced") ? .balanced : .accurate)
     let now = { ProcessInfo.processInfo.systemUptime }
     var start = now()
     var cpu = clock()
     try await channel.listen(
       rate: rate,
-      result: { text, final in
-        print(Int((now() - start - Double(onset) / rate) * 1000), final ? "F" : "P", text)
+      result: { frame in
+        print(
+          Int((now() - start - Double(onset) / rate) * 1000), frame.commit.isEmpty ? "P" : "F",
+          frame.text)
       }, failure: { print("ERROR", $0) })
     let block = 512
     let padded = audio + [Float](repeating: 0, count: Int(rate * 1.7))

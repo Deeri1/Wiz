@@ -7,11 +7,14 @@ import Speech
     let buf = AVAudioPCMBuffer(
       pcmFormat: file.processingFormat, frameCapacity: UInt32(file.length))!
     try file.read(into: buf)
-    let fast = CommandLine.arguments.contains("--fast")
-    let channels = [Channel(fast: fast), Channel(fast: fast)]
+    let mode: Recognition =
+      CommandLine.arguments.contains("--fast")
+      ? .fast : CommandLine.arguments.contains("--balanced") ? .balanced : .accurate
+    let channels = [Channel(mode: mode), Channel(mode: mode)]
     for (i, c) in channels.enumerated() {
       try await c.listen(
-        rate: file.processingFormat.sampleRate, result: { print(i, $0, $1) }, failure: { print($0) }
+        rate: file.processingFormat.sampleRate, result: { print(i, $0.text, !$0.commit.isEmpty) },
+        failure: { print($0) }
       )
     }
     for j in 0..<Int(buf.frameLength) / 1024 + 65 {
@@ -26,7 +29,7 @@ import Speech
     for c in channels {
       await c.tasks.first?.value
       try await c.analyzer.finalizeAndFinishThroughEndOfInput()
-      await c.tasks.last?.value
+      for task in c.tasks { await task.value }
       c.stop()
     }
   }

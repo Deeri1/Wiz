@@ -42,6 +42,14 @@ final class CaptionPanel: NSPanel {
 
 struct Overlay:View {
     @ObservedObject var wiz: Wiz
+    private func caption(_ index:Int) -> Text {
+        let line = wiz.lines[index]
+        let tail = wiz.pending[index]
+        guard !tail.isEmpty, line.hasSuffix(tail) else { return Text(line) }
+        let prefix = String(line.dropLast(tail.count))
+        return Text("\(Text(prefix))\(Text(tail).foregroundStyle(.white.opacity(0.69)))")
+    }
+
     private var captions: some View {
         VStack(spacing:4) {
             if wiz.lines.allSatisfy({$0.isEmpty}) {
@@ -54,7 +62,10 @@ struct Overlay:View {
                             Image(systemName:i == 0 ? "speaker.wave.2.fill":"mic.fill")
                                 .foregroundStyle(i == 0 ? Color.mint : Color.orange).font(.body).frame(width:20)
                         }
-                        Text(wiz.lines[i]).font(.system(size:wiz.size,weight:.medium,design:.rounded))
+                        caption(i)
+                            .contentTransition(.interpolate)
+                            .animation(.easeOut(duration:0.12),value:wiz.pending[i].isEmpty)
+                            .font(.system(size:wiz.size,weight:.medium,design:.rounded))
                             .truncationMode(.head).lineLimit(wiz.mode == 2 ? 3 : 5).frame(maxWidth:.infinity,alignment:.leading)
                     }
                 }

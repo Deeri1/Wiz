@@ -4,7 +4,8 @@ import Carbon.HIToolbox
 
 @MainActor final class Wiz:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate,ObservableObject {
     let names = ["Mac audio","Microphone","Mac + microphone"]
-    var fast = !UserDefaults.standard.bool(forKey:"standardRecognition")
+    var recognition = Recognition.selected
+    @Published var pending = ["",""]
     @Published var hover = false
     @Published var mode = UserDefaults.standard.integer(forKey:"source")
     @Published var size = UserDefaults.standard.double(forKey:"font").nonzero ?? 23
@@ -76,7 +77,11 @@ import Carbon.HIToolbox
         menu.addItem(.sectionHeader(title:"Audio source"))
         for i in names.indices { _ = add(names[i],#selector(selectSource),i,mode==i) }
         menu.addItem(.separator())
-        _ = add("Low latency",#selector(toggleLatency),-1,fast)
+        menu.addItem(.sectionHeader(title:"Recognition"))
+        for (i,choice) in Recognition.allCases.enumerated() {
+            _ = add(choice.rawValue,#selector(selectRecognition),i,recognition == choice)
+        }
+        menu.addItem(.separator())
         _ = add(running ? "Show captions":"Preview overlay",#selector(preview))
         _ = add("Reset position and size",#selector(reset))
         _ = add("Smaller text",#selector(changeSize),-2)
@@ -142,11 +147,13 @@ import Carbon.HIToolbox
         UserDefaults.standard.set(mode,forKey:"source")
         if resume { start(clear:false) }
     }
-    @objc func toggleLatency() {
+    @objc func selectRecognition(_ sender:NSMenuItem) {
+        let choice = Recognition.allCases[sender.tag]
+        guard recognition != choice else { return }
         let resume = running
         stop()
-        fast.toggle()
-        UserDefaults.standard.set(!fast, forKey:"standardRecognition")
+        recognition = choice
+        UserDefaults.standard.set(choice.rawValue, forKey:"recognition")
         if resume { start(clear:false) }
     }
     @objc func toggle() { if running { stop() } else { start(clear:true) } }
@@ -164,12 +171,12 @@ import Carbon.HIToolbox
                 }
                 try Task.checkCancellation()
                 for i in mode == 2 ? [0,1]:[mode] {
-                    let channel = Channel(fast:fast)
+                    let channel = Channel(mode:recognition)
                     channels.append(channel)
                     let rate = try channel.prepareCapture(mic:i == 1)
-                    try await channel.listen(rate:rate,result:{ [weak self] text,final in
+                    try await channel.listen(rate:rate,result:{ [weak self] frame in
                         guard let self, token == self.session else { return }
-                        self.receive(i,text,final)
+                        self.receive(i,frame)
                     },failure:{ [weak self] error in
                         if self?.session == token { self?.fail(error) }
                     })
@@ -192,12 +199,12 @@ import Carbon.HIToolbox
         NSApp.activate(ignoringOtherApps:true)
         alert.runModal()
     }
-    func receive(_ i:Int,_ text:String,_ final:Bool) {
-        guard !text.isEmpty else { return }
-        let line = (i == 0 ? "[Mac] ":"[Mic] ")+text
-        drafts[i] = final ? "":line
-        if final { history.append(line) }
-        lines[i] = text
+    func receive(_ i:Int,_ frame:Caption) {
+        let prefix = i == 0 ? "[Mac] ":"[Mic] "
+        drafts[i] = frame.draft.isEmpty ? "" : prefix + frame.draft
+        if !frame.commit.isEmpty { history.append(prefix + frame.commit) }
+        pending[i] = frame.pending
+        lines[i] = frame.text
         if !panel.isVisible { panel.orderFrontRegardless() }
         expiry[i]?.cancel()
         expiry[i] = Task {
@@ -214,6 +221,7 @@ import Carbon.HIToolbox
         channels.removeAll()
         expiry.forEach { $0?.cancel() }
         history += drafts.filter { !$0.isEmpty }
+        pending = ["",""]
         drafts = ["",""]
         lines = ["",""]
         panel.orderOut(nil)

@@ -9,21 +9,23 @@ struct Problem: LocalizedError {
 final class Channel: @unchecked Sendable {
     let raw = AsyncStream<[Float]>.makeStream(bufferingPolicy: .bufferingNewest(256))
     let input = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(80))
-    let module: any SpeechModule
-    let fast: Bool
-
-    init(fast: Bool = true) {
-        self.fast = fast
+    let mode: Recognition
+    let modules: [any SpeechModule]
+    init(mode: Recognition) {
+        self.mode = mode
         let english = Locale(identifier:"en_US")
-        if fast {
-            module = DictationTranscriber(locale:english, contentHints:[],
+        var list = [any SpeechModule]()
+        if mode != .accurate {
+            list.append(DictationTranscriber(locale:english, contentHints:[],
                 transcriptionOptions:[.punctuation],
-                reportingOptions:[.volatileResults,.frequentFinalization], attributeOptions:[])
-        } else {
-            module = SpeechTranscriber(locale:english, preset:.progressiveTranscription)
+                reportingOptions:[.volatileResults,.frequentFinalization], attributeOptions:[]))
         }
+        if mode != .fast {
+            list.append(SpeechTranscriber(locale:english,preset:.progressiveTranscription))
+        }
+        modules = list
     }
-    lazy var analyzer = SpeechAnalyzer(modules:[module])
+    lazy var analyzer = SpeechAnalyzer(modules:modules)
     var tasks = [Task<Void,Never>]()
     var tap: SystemAudioTap?
     var engine: AVAudioEngine?
@@ -62,13 +64,13 @@ final class Channel: @unchecked Sendable {
         return format.sampleRate
     }
 
-    func listen(rate:Double, result:@escaping @MainActor (String,Bool)->Void,
+    func listen(rate:Double, result:@escaping @MainActor (Caption)->Void,
                 failure:@escaping @MainActor (Error)->Void) async throws {
-        if let request = try await AssetInventory.assetInstallationRequest(supporting:[module]) {
+        if let request = try await AssetInventory.assetInstallationRequest(supporting:modules) {
             try await request.downloadAndInstall()
         }
         try Task.checkCancellation()
-        guard let target = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith:[module]),
+        guard let target = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith:modules),
               let source = AVAudioFormat(standardFormatWithSampleRate:rate,channels:1),
               let converter = AVAudioConverter(from:source,to:target) else { throw Problem("Unsupported audio format.") }
         converter.primeMethod = .none
@@ -76,7 +78,7 @@ final class Channel: @unchecked Sendable {
         try Task.checkCancellation()
         let output = input.continuation
         // About two 512-frame callbacks at 48 kHz in low-latency mode.
-        let minimumFrames = Int(rate / (fast ? 50 : 16))
+        let minimumFrames = Int(rate / (mode == .accurate ? 16 : 50))
         tasks.append(Task.detached { [chunks = raw.stream] in
             var batch = [Float]()
             for await chunk in chunks {
@@ -101,19 +103,23 @@ final class Channel: @unchecked Sendable {
             }
             output.finish()
         })
-        tasks.append(Task { [module] in
-            do {
-                if let module = module as? DictationTranscriber {
-                    for try await item in module.results {
-                        await result(String(item.text.characters).trimmingCharacters(in:.whitespacesAndNewlines),item.isFinal)
+        let balanced = mode == .balanced
+        let merger = MergeSession()
+        for module in modules {
+            tasks.append(Task {
+                do {
+                    if let module = module as? DictationTranscriber {
+                        for try await item in module.results {
+                            await merger.deliver(item.text,true,item.isFinal,item.range,balanced,result)
+                        }
+                    } else if let module = module as? SpeechTranscriber {
+                        for try await item in module.results {
+                            await merger.deliver(item.text,false,item.isFinal,item.range,balanced,result)
+                        }
                     }
-                } else if let module = module as? SpeechTranscriber {
-                    for try await item in module.results {
-                        await result(String(item.text.characters).trimmingCharacters(in:.whitespacesAndNewlines),item.isFinal)
-                    }
-                }
-            } catch { if !Task.isCancelled { await failure(error) } }
-        })
+                } catch { if !Task.isCancelled { await failure(error) } }
+            })
+        }
         try await analyzer.start(inputSequence:input.stream)
     }
 
@@ -125,5 +131,29 @@ final class Channel: @unchecked Sendable {
         input.continuation.finish()
         tasks.forEach { $0.cancel() }
         Task { [analyzer] in await analyzer.cancelAndFinishNow() }
+    }
+}
+
+private final class MergeSession: @unchecked Sendable {
+    @MainActor private var state = Reconciler()
+    @MainActor private var refresh: Task<Void,Never>?
+    @MainActor func deliver(_ value:AttributedString,_ fast:Bool,_ final:Bool,_ range:CMTimeRange,
+                            _ balanced:Bool,_ result:@escaping @MainActor (Caption)->Void) {
+        let text = String(value.characters).trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        if !balanced { result(.single(text,final:final)); return }
+        if let frame = state.update(text,fast:fast,final:final,start:range.start.seconds,end:range.end.seconds) {
+            // The speech engine often emits several partial prefixes in a
+            // single burst. Display only the last review within one frame.
+            refresh?.cancel()
+            if fast || final {
+                result(frame)
+            } else {
+                refresh = Task { @MainActor in
+                    do { try await Task.sleep(for:.milliseconds(16)) } catch { return }
+                    result(frame)
+                }
+            }
+        }
     }
 }

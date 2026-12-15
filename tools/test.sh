@@ -2,11 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
+swiftc Recognition.swift tools/ReconcileTest.swift -o build/reconcile
+build/reconcile
 say -v Samantha -o build/test.aiff 'Welcome to Wiz. This is a test of live captions on your computer.'
-swiftc -target arm64-apple-macos26 Speech.swift SystemAudioTap.swift tools/Smoke.swift -o build/test
-for mode in --fast --standard; do
-    build/test build/test.aiff "$mode" > build/results
+swiftc -target arm64-apple-macos26 Recognition.swift Speech.swift SystemAudioTap.swift tools/Smoke.swift -o build/test
+for mode in --balanced --fast --standard; do
+    build/test build/test.aiff "$mode" > "build/results$mode"
     for stream in 0 1; do
-        grep -Ei "^$stream .*captions.*true$" build/results
+        grep -Ei "^$stream .*captions.*true$" "build/results$mode"
     done
 done

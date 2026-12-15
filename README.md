@@ -16,11 +16,21 @@ Requires **macOS 26 or later** and **Apple silicon**. No browser extension, acco
 
 Wiz starts with capture off. It has no Dock icon. macOS may need to download the English speech model once.
 
-## Low latency (0.1.1 and later)
+## Recognition modes (0.2.0)
 
-Low latency is on by default. Wiz uses Apple's on-device English DictationTranscriber and batches about 20 ms of audio. Turn off **Low latency** in the menu to use the original SpeechTranscriber. The faster mode can use more CPU and make different word or punctuation errors. Switching modes restarts capture and keeps the existing transcript. Neither mode delays playback.
+Choose a mode under **Recognition** in the Wiz menu. Each input has its own recognition session.
 
-Run `./tools/benchmark.sh` to compare the two modes on three synthetic clips. It measures time from first audible sample to the first provisional result on the main thread, excluding setup, hardware capture and screen rendering. Process CPU time excludes system services. See `build/latency-*.log` for timestamped results.
+| Mode | What you see |
+| --- | --- |
+| Fast | Apple's on-device dictation engine streams provisional words. |
+| Balanced | Dictation appears in dimmer text. The speech transcriber revises it in place while newer words stay visible. |
+| Accurate | The speech transcriber runs alone. Its first update usually takes longer. |
+
+Balanced is the default on new installations. An explicit Low latency preference from 0.1.1 carries over as Fast or Accurate. Switching recognition modes restarts capture and retains session text. No mode delays playback.
+
+Balanced uses more processing power and can still misrecognize speech. The engines can disagree on sentence boundaries. Export uses the reviewer's completed phrases and the latest draft for any unfinished speech. Pause briefly before stopping to let corrections arrive.
+
+Run `./tools/benchmark.sh` to compare all three modes on three synthetic clips. It measures time from first audible sample to first provisional result on the main thread, excluding setup, hardware capture and screen rendering. Process CPU time excludes system services. See `build/latency-*.log` for timestamped results.
 
 ## Using the overlay
 
