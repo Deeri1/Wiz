@@ -7,7 +7,7 @@ Live English captions for Apple silicon Macs running macOS 26 or later. Wiz live
 1. Open Wiz and click the captions bubble in the menu bar.
 2. Choose Mac audio, Microphone, or Mac + microphone. Use headphones in combined mode to avoid hearing speakers twice.
 3. Choose Start captions or press Control–Option–C. Allow the requested macOS audio permissions. If system sound stays silent, check System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen Wiz.
-4. Drag the caption text to move the glass panel. Resize from an edge. Hover for controls. Use Preview overlay to adjust it without recording.
+4. Drag the title or caption text to move the glass panel. Resize from an edge. Hover for controls. Use Preview overlay to adjust it without recording.
 5. Stop with the same shortcut. Choose Save transcript before starting another session or quitting. Export includes source labels and any provisional text still on screen at stop.
 
 Captions disappear after five seconds of inactivity. Session text stays in memory for optional export until the next successful start or quit. Wiz writes no recordings and uses Apple's on-device SpeechAnalyzer. macOS may need a one-time English model download. No account, remote transcription, analytics or update service.

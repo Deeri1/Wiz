@@ -20,7 +20,7 @@ import Carbon.HIToolbox
     var expiry = [Task<Void,Never>?](repeating:nil,count:2)
     var running:Bool { setup != nil }
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
-    let panel = NSPanel(contentRect:NSRect(x:0,y:0,width:680,height:162),styleMask:[.borderless,.resizable,.nonactivatingPanel],backing:.buffered,defer:false)
+    let panel = CaptionPanel(contentRect:NSRect(x:0,y:0,width:680,height:162),styleMask:[.borderless,.resizable,.nonactivatingPanel],backing:.buffered,defer:false)
     var shortcut:EventHotKeyRef?
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel.isOpaque = false
@@ -183,6 +183,7 @@ import Carbon.HIToolbox
         drafts = ["",""]
         lines = ["",""]
         panel.orderOut(nil)
+        hover = false
         updateIcon()
     }
     @objc func save() {
