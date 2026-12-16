@@ -14,9 +14,11 @@ Wiz requires an Apple silicon Mac (M1 or newer) running macOS 26 or later.
 
 This preview uses an ad hoc signature. Apple has not notarized it. Only proceed if you trust the source and have verified the download. After trying to open the app, go to System Settings → Privacy & Security and look for Open Anyway. See [Apple’s guidance](https://support.apple.com/en-us/102445). Do not ignore malware or damaged-file warnings.
 
-## Speech detection
+## Music and microphone filtering
 
-Wiz listens for speech locally on each selected input. It keeps up to 500 ms of audio in memory before speech and sends a short tail after speech. If quiet voices are missed, uncheck **Speech detection** in the Wiz menu. Stop captions to release audio capture.
+Wiz sends Mac audio directly to the recognizers as soon as audio starts. Instrumental introductions and vocals both pass through. During digital silence, Wiz stops forwarding samples after a short tail. Songs with overlapping instruments can still be difficult to transcribe.
+
+In microphone modes, **Filter non-speech on mic** is optional and off by default. It uses a local voice detector and up to 500 ms of recent audio to reduce background noise sent for transcription. Leave it off for singing or very soft speech. The filter never applies to Mac audio. Changing the setting restarts capture and keeps your transcript. Stop captions to release the microphone.
 
 ## If captions stay blank
 

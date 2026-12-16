@@ -29,8 +29,11 @@ final class Channel: @unchecked Sendable {
     let mode: Recognition
     let speechDetection: Bool
     let modules: [any SpeechModule]
-    init(mode: Recognition, speechDetection: Bool = true) {
-        self.speechDetection = speechDetection
+    enum Source { case mac, microphone }
+    init(mode: Recognition, source: Source = .mac, filterMicrophone: Bool = false) {
+        // Singing over music can remain below a speech-only detector's threshold.
+        // Always deliver Mac playback, including the lead-in, to the recognizers.
+        self.speechDetection = source == .microphone && filterMicrophone
         self.mode = mode
         let english = Locale(identifier:"en_US")
         var list = [any SpeechModule]()

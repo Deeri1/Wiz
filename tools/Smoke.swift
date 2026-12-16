@@ -10,7 +10,11 @@ import Speech
     let mode: Recognition =
       CommandLine.arguments.contains("--fast")
       ? .fast : CommandLine.arguments.contains("--balanced") ? .balanced : .accurate
-    let channels = [Channel(mode: mode), Channel(mode: mode)]
+    let channels = [
+      Channel(mode: mode, source: .mac, filterMicrophone: true),
+      Channel(mode: mode, source: .microphone, filterMicrophone: true)
+    ]
+    precondition(!channels[0].speechDetection && channels[1].speechDetection)
     for (i, c) in channels.enumerated() {
       try await c.listen(
         rate: file.processingFormat.sampleRate, result: { print(i, $0.text, !$0.commit.isEmpty) },

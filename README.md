@@ -26,13 +26,11 @@ Open **Microphone input** in the Wiz menu. **System Default** follows macOS. Cho
 
 Switching inputs briefly reconnects capture and keeps the transcript. If your chosen microphone disconnects, Wiz waits for it to return. Mac audio captions continue in combined mode. You can choose another device at any time.
 
-## Speech detection
+## Music and microphone filtering
 
-Speech detection is on by default. While captions are enabled, Wiz monitors the selected inputs independently. Silent audio callbacks are skipped after a short tail. A level check and a local voice detector then decide when to send audio for transcription. There is no app polling or network service.
+Wiz sends Mac audio directly to the recognizers as soon as audio starts. Instrumental introductions and vocals both pass through. During digital silence, Wiz stops forwarding samples after a short tail. Songs with overlapping instruments can still be difficult to transcribe.
 
-Wiz keeps up to half a second of recent audio in memory to catch the start of a phrase. It sends about two more seconds after speech stops so the recognizers can finish. They stay ready between phrases. The microphone remains active in microphone modes until you stop captions.
-
-Singing or speech-like sounds can trigger captions. If very quiet voices are missed, uncheck **Speech detection** in the Wiz menu. Changing the setting restarts capture and keeps your transcript.
+In microphone modes, **Filter non-speech on mic** is optional and off by default. It uses a local voice detector and up to 500 ms of recent audio to reduce background noise sent for transcription. Leave it off for singing or very soft speech. The filter never applies to Mac audio. Changing the setting restarts capture and keeps your transcript. Stop captions to release the microphone.
 
 ## Recognition modes
 

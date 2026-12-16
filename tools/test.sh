@@ -17,3 +17,6 @@ for mode in --balanced --fast --standard; do
         grep -Ei "^$stream .*captions.*true$" "build/results$mode"
     done
 done
+say -v Samantha -r 170 -o build/intro.aiff 'The quick brown fox jumps over the lazy dog.'
+swiftc -O -target arm64-apple-macos26 Recognition.swift Speech.swift VoiceActivity.swift Microphones.swift SystemAudioTap.swift tools/MusicTest.swift -o build/musicTest
+build/musicTest build/intro.aiff
