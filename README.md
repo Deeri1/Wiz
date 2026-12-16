@@ -26,6 +26,14 @@ Open **Microphone input** in the Wiz menu. **System Default** follows macOS. Cho
 
 Switching inputs briefly reconnects capture and keeps the transcript. If your chosen microphone disconnects, Wiz waits for it to return. Mac audio captions continue in combined mode. You can choose another device at any time.
 
+## Speech detection
+
+Speech detection is on by default. While captions are enabled, Wiz monitors the selected inputs independently. Silent audio callbacks are skipped after a short tail. A level check and a local voice detector then decide when to send audio for transcription. There is no app polling or network service.
+
+Wiz keeps up to half a second of recent audio in memory to catch the start of a phrase. It sends about two more seconds after speech stops so the recognizers can finish. They stay ready between phrases. The microphone remains active in microphone modes until you stop captions.
+
+Singing or speech-like sounds can trigger captions. If very quiet voices are missed, uncheck **Speech detection** in the Wiz menu. Changing the setting restarts capture and keeps your transcript.
+
 ## Recognition modes
 
 Choose a mode under **Recognition** in the Wiz menu. Each input has its own recognition session.
@@ -77,5 +85,7 @@ open build/Wiz.app
 Run `./tools/test.sh` for a two-stream test using synthesized speech and the English model. It does not access the microphone or desktop audio. Run `./package.sh` to create a DMG and SHA-256 checksum in `build/`. Ad hoc builds may need fresh permission grants.
 
 ## Credits
+
+Wiz bundles [Silero VAD](https://github.com/snakers4/silero-vad) v6.0.0, converted to Core ML by [FluidInference](https://huggingface.co/FluidInference/silero-vad-coreml/tree/b419383c55c110e2c9271fa6ee0ea83d03c70d96/silero-vad-unified-v6.0.0.mlmodelc). See the [Silero license](Resources/Silero-LICENSE) and [FluidAudio license](Resources/FluidAudio-LICENSE).
 
 SystemAudioTap.swift adapts Mathieu Jouhet's [Subtitles at dfe4b08](https://github.com/daformat/subtitles/tree/dfe4b08) under the [BSD Zero Clause License](Subtitles-LICENSE).

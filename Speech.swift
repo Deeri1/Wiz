@@ -27,8 +27,10 @@ final class Channel: @unchecked Sendable {
     let raw = AsyncStream<[Float]>.makeStream(bufferingPolicy: .bufferingNewest(256))
     let input = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(80))
     let mode: Recognition
+    let speechDetection: Bool
     let modules: [any SpeechModule]
-    init(mode: Recognition) {
+    init(mode: Recognition, speechDetection: Bool = true) {
+        self.speechDetection = speechDetection
         self.mode = mode
         let english = Locale(identifier:"en_US")
         var list = [any SpeechModule]()
@@ -59,16 +61,18 @@ final class Channel: @unchecked Sendable {
             }
             let format = node.inputFormat(forBus:0)
             guard format.sampleRate > 0, format.channelCount > 0 else { throw Problem("No microphone available.") }
+            let activity = CaptureActivity(rate:format.sampleRate)
             node.installTap(onBus:0, bufferSize:1024, format:format) { buffer,_ in
-                if let p = buffer.floatChannelData?[0] {
+                if let p = buffer.floatChannelData?[0], activity.forward(p,count:Int(buffer.frameLength)) {
                     stream.yield(Array(UnsafeBufferPointer(start:p,count:Int(buffer.frameLength))))
                 }
             }
             engine = audio
             return format.sampleRate
         }
+        let activity = CaptureActivity(rate:48000)
         let device = SystemAudioTap { [weak self] p,n in
-            guard let self else { return }
+            guard let self, activity.forward(p,count:n) else { return }
             if self.stride == 1 { stream.yield(Array(UnsafeBufferPointer(start:p,count:n))) }
             else {
                 var samples = [Float](repeating:0,count:n/self.stride)
@@ -82,6 +86,7 @@ final class Channel: @unchecked Sendable {
         tap = device
         let format = try device.prepare()
         stride = format.isInterleaved ? Int(format.channels) : 1
+        activity.tailSamples = Int(format.sampleRate) * 4 * stride
         return format.sampleRate
     }
 
@@ -95,7 +100,9 @@ final class Channel: @unchecked Sendable {
               let source = AVAudioFormat(standardFormatWithSampleRate:rate,channels:1),
               let converter = AVAudioConverter(from:source,to:target) else { throw Problem("Unsupported audio format.") }
         converter.primeMethod = .none
-        try await analyzer.prepareToAnalyze(in:target)
+        let detector = speechDetection ? try VoiceGate(format:target) : nil
+        let recognizer = analyzer
+        let sequence = input.stream
         try Task.checkCancellation()
         let output = input.continuation
         // About two 512-frame callbacks at 48 kHz in low-latency mode.
@@ -105,6 +112,8 @@ final class Channel: @unchecked Sendable {
             batch.reserveCapacity(minimumFrames + 1024)
             var gate = SilenceGate(rate:rate)
             var reusable: AVAudioPCMBuffer?
+            var started = false
+            defer { output.finish() }
             for await chunk in chunks {
                 guard gate.accepts(chunk) else { continue }
                 batch += chunk
@@ -127,9 +136,26 @@ final class Channel: @unchecked Sendable {
                     return src
                 }
                 if let error { await failure(error); return }
-                if dst.frameLength > 0 { output.yield(AnalyzerInput(buffer:dst)) }
+                guard dst.frameLength > 0 else { continue }
+                do {
+                    let accepted: AVAudioPCMBuffer
+                    if let detector {
+                        guard let speech = try detector.process(dst) else { continue }
+                        accepted = speech
+                    } else { accepted = dst }
+                    if !started {
+                        try Task.checkCancellation()
+                        try await recognizer.prepareToAnalyze(in:target)
+                        try Task.checkCancellation()
+                        try await recognizer.start(inputSequence:sequence)
+                        started = true
+                    }
+                    output.yield(AnalyzerInput(buffer:accepted))
+                } catch {
+                    if !Task.isCancelled { await failure(error) }
+                    return
+                }
             }
-            output.finish()
         })
         let balanced = mode == .balanced
         let merger = MergeSession()
@@ -148,7 +174,7 @@ final class Channel: @unchecked Sendable {
                 } catch { if !Task.isCancelled { await failure(error) } }
             })
         }
-        try await analyzer.start(inputSequence:input.stream)
+
     }
 
     func stop() {

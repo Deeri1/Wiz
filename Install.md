@@ -14,6 +14,10 @@ Wiz requires an Apple silicon Mac (M1 or newer) running macOS 26 or later.
 
 This preview uses an ad hoc signature. Apple has not notarized it. Only proceed if you trust the source and have verified the download. After trying to open the app, go to System Settings → Privacy & Security and look for Open Anyway. See [Apple’s guidance](https://support.apple.com/en-us/102445). Do not ignore malware or damaged-file warnings.
 
+## Speech detection
+
+Wiz listens for speech locally on each selected input. It keeps up to 500 ms of audio in memory before speech and sends a short tail after speech. If quiet voices are missed, uncheck **Speech detection** in the Wiz menu. Stop captions to release audio capture.
+
 ## If captions stay blank
 
 Check System Settings → Privacy & Security → Screen & System Audio Recording (system audio only) or Microphone. Quit and reopen Wiz after changing permissions. Wiz follows the default audio devices automatically unless you choose a specific microphone under **Microphone input**. If that input is disconnected, choose **System Default** or reconnect the device. If it stays silent after a device switch, stop and restart captions. In combined mode, use headphones to keep the microphone from picking up the speakers.
