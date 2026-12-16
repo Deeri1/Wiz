@@ -4,6 +4,22 @@ import Foundation
 struct AudioRoute: Equatable {
   var input: AudioDeviceID?
   var output: AudioDeviceID?
+  var outputRate: Double = 0
+  var outputChannels: UInt32 = 0
+
+  mutating func readOutputFormat() {
+    guard let output, output != 0 else { return }
+    var format = AudioStreamBasicDescription()
+    var bytes = UInt32(MemoryLayout.size(ofValue: format))
+    var address = AudioObjectPropertyAddress(
+      mSelector: kAudioDevicePropertyStreamFormat,
+      mScope: kAudioObjectPropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+    if AudioObjectGetPropertyData(output, &address, 0, nil, &bytes, &format) == noErr {
+      outputRate = format.mSampleRate
+      outputChannels = format.mChannelsPerFrame
+    }
+  }
+
   var ready: Bool { input != 0 && output != 0 }
 
   static func current(mode: Int, microphoneUID: String? = nil) -> Self {
@@ -18,7 +34,7 @@ struct AudioRoute: Equatable {
         &address, 0, nil, &bytes, &id)
       return status == noErr ? id : 0
     }
-    return Self(
+    var route = Self(
       input: mode == 0
         ? nil
         : Microphone.resolve(
@@ -26,12 +42,15 @@ struct AudioRoute: Equatable {
           system: device(kAudioHardwarePropertyDefaultInputDevice),
           devices: microphoneUID == nil ? [] : Microphone.available()),
       output: mode == 1 ? nil : device(kAudioHardwarePropertyDefaultOutputDevice))
+    route.readOutputFormat()
+    return route
   }
 }
 
 @MainActor final class RouteMonitor {
   private let system = AudioObjectID(kAudioObjectSystemObject)
-  private var listeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+  private var listeners:
+    [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
   private var pending: Task<Void, Never>?
   private var generation = 0
   private var last: AudioRoute?
@@ -66,7 +85,19 @@ struct AudioRoute: Equatable {
         mSelector: selector,
         mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
       if AudioObjectAddPropertyListenerBlock(system, &address, .main, listener) == noErr {
-        listeners.append((address, listener))
+        listeners.append((system, address, listener))
+      }
+    }
+    if let output = last?.output, output != 0 {
+      for (selector, scope) in [
+        (kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal),
+        (kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeOutput),
+      ] {
+        var address = AudioObjectPropertyAddress(
+          mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+        if AudioObjectAddPropertyListenerBlock(output, &address, .main, listener) == noErr {
+          listeners.append((output, address, listener))
+        }
       }
     }
   }
@@ -86,8 +117,8 @@ struct AudioRoute: Equatable {
     pending = nil
     last = nil
     onChange = nil
-    for (var address, listener) in listeners {
-      AudioObjectRemovePropertyListenerBlock(system, &address, .main, listener)
+    for (object, var address, listener) in listeners {
+      AudioObjectRemovePropertyListenerBlock(object, &address, .main, listener)
     }
     listeners.removeAll()
   }

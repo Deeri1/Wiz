@@ -26,3 +26,7 @@ Choose Save transcript from the menu while captioning or after stopping. A new s
 ## Clicking through captions
 
 Enable Click-through in the Wiz menu to use the app beneath the glass. Turn it off in the menu to move or resize the overlay. Hide preview closes the sample panel without starting capture.
+
+## AirPods and other Bluetooth headsets
+
+Using a Bluetooth headset for both input and output can reduce playback quality when macOS activates the headset microphone. For higher-quality playback, keep the AirPods as your Mac output and select **Microphone input → MacBook Pro Microphone** (or another separate microphone) in Wiz. Choose **Mac + microphone** for both caption streams. [Apple explains Bluetooth playback quality](https://support.apple.com/en-us/102217).

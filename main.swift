@@ -25,6 +25,9 @@ import Carbon.HIToolbox
     var drafts = ["",""]
     var hasText:Bool { !history.isEmpty || drafts.contains { !$0.isEmpty } }
     var channels = [Channel]()
+    private var desktopRestart: Task<Void,Never>?
+    private var activeInput: AudioDeviceID?
+    private var desktopRoute: AudioRoute?
     var session = 0
     var setup:Task<Void,Never>?
     var expiry = [Task<Void,Never>?](repeating:nil,count:2)
@@ -253,13 +256,53 @@ import Carbon.HIToolbox
     }
     @objc func toggle() { if running { stop() } else { start(clear:true) } }
     private var waitingForStart = false
+    private func watchDevices(_ token:Int,clear:Bool) {
+        routes.watch(mode:mode,microphoneUID:microphoneUID) { [weak self] route in
+            guard let self, self.session == token else { return }
+            // Changing Bluetooth profiles must not stop and reopen the microphone.
+            if self.mode == 2, self.activeInput == route.input, self.channels.contains(where:{$0.engine != nil}) {
+                if !self.waitingForStart { self.replaceDesktop(route, token:token) }
+            } else {
+                self.start(clear:self.waitingForStart && clear)
+            }
+        }
+    }
+
+    private func openChannel(_ i:Int, route:AudioRoute, token:Int) async throws {
+        let channel = Channel(mode:recognition)
+        channels.append(channel)
+        let rate = try channel.prepareCapture(mic:i == 1,input:microphoneUID == nil ? nil : route.input)
+        try await channel.listen(rate:rate,result:{ [weak self,weak channel] frame in
+            guard let self, self.session == token, self.channels.contains(where:{$0 === channel}) else { return }
+            self.receive(i,frame)
+        },failure:{ [weak self,weak channel] error in
+            guard let self, self.session == token, self.channels.contains(where:{$0 === channel}) else { return }
+            self.fail(error)
+        })
+        try Task.checkCancellation()
+        try channel.engine?.start()
+        try channel.tap?.start()
+    }
+
+    private func replaceDesktop(_ route:AudioRoute, token:Int) {
+        desktopRestart?.cancel()
+        if let index = channels.firstIndex(where:{$0.tap != nil}) {
+            channels.remove(at:index).stop()
+            if !drafts[0].isEmpty { history.append(drafts[0]); drafts[0] = "" }
+        }
+        desktopRoute = route
+        watchDevices(token,clear:false)
+        guard route.output != 0 else { return }
+        desktopRestart = Task {
+            do { try await openChannel(0,route:route,token:token) }
+            catch { if !Task.isCancelled && session == token { fail(error) } }
+        }
+    }
+
     func start(clear:Bool) {
         stop()
         let token = session
-        routes.watch(mode:mode,microphoneUID:microphoneUID) { [weak self] _ in
-            guard let self, self.session == token else { return }
-            self.start(clear:self.waitingForStart && clear)
-        }
+        watchDevices(token,clear:clear)
         waitingForStart = true
         status = names[mode]
         hint = "Preparing English captions…"
@@ -281,21 +324,28 @@ import Carbon.HIToolbox
                     status = "Mac audio · Mic disconnected"
                     updateIcon()
                 }
-                for i in mode == 2 ? (missingMic ? [0] : [0,1]) : [mode] {
-                    let channel = Channel(mode:recognition)
-                    channels.append(channel)
-                    let rate = try channel.prepareCapture(mic:i == 1,input:microphoneUID == nil ? nil : route.input)
-                    try await channel.listen(rate:rate,result:{ [weak self] frame in
-                        guard let self, token == self.session else { return }
-                        self.receive(i,frame)
-                    },failure:{ [weak self] error in
-                        if self?.session == token { self?.fail(error) }
-                    })
-                    try Task.checkCancellation()
+                activeInput = route.input
+                if mode != 0 && !missingMic {
+                    try await openChannel(1,route:route,token:token)
+                    if clear { history.removeAll() }
+                    if mode == 2 {
+                        // Let the headset enter its bidirectional profile before creating the tap.
+                        try await Task.sleep(for:.milliseconds(500))
+                    }
                 }
-                for c in channels { try c.tap?.start(); try c.engine?.start() }
+                if mode != 1 {
+                    let current = AudioRoute.current(mode:mode,microphoneUID:microphoneUID)
+                    desktopRoute = current
+                    try await openChannel(0,route:current,token:token)
+                }
                 waitingForStart = false
-                if clear { history.removeAll() }
+                if clear && (mode == 0 || missingMic) { history.removeAll() }
+                if mode == 2 && !missingMic {
+                    watchDevices(token,clear:false)
+                    let latest = AudioRoute.current(mode:mode,microphoneUID:microphoneUID)
+                    if latest.input != activeInput { start(clear:false); return }
+                    if latest != desktopRoute { replaceDesktop(latest,token:token) }
+                }
                 hint = "Listening…"
                 try await Task.sleep(for:.seconds(6))
                 if lines == ["",""] { panel.orderOut(nil) }
@@ -337,6 +387,10 @@ import Carbon.HIToolbox
     }
     func stop() {
         routes.cancel()
+        desktopRestart?.cancel()
+        desktopRestart = nil
+        activeInput = nil
+        desktopRoute = nil
         resumeOnWake = false
         session += 1
         setup?.cancel()

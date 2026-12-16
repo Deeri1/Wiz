@@ -1,3 +1,4 @@
+import CoreAudio
 import Foundation
 
 @main struct LiveTest {
@@ -43,6 +44,12 @@ import Foundation
       AudioRoute.current(mode: 0).input == nil && AudioRoute.current(mode: 1).output == nil)
     precondition(AudioRoute(input: nil, output: 1).ready)
     precondition(!AudioRoute(input: 0, output: 1).ready)
+    let tapID = UUID()
+    let aggregate = SystemAudioTap.aggregateDescription(tap: tapID)
+    precondition(aggregate[kAudioAggregateDeviceSubDeviceListKey] == nil)
+    precondition(aggregate[kAudioAggregateDeviceMainSubDeviceKey] == nil)
+    let taps = aggregate[kAudioAggregateDeviceTapListKey] as! [[String: Any]]
+    precondition(taps.count == 1 && taps[0][kAudioSubTapUIDKey] as? String == tapID.uuidString)
     let monitor = RouteMonitor()
     var count = 0
     var events = [AudioRoute]()
@@ -55,13 +62,19 @@ import Foundation
     monitor.changed(replacement)
     monitor.changed(replacement)
     precondition(events == (route == offline ? [replacement] : [offline, replacement]))
+    var duplex = replacement
+    duplex.outputRate = 24000
+    duplex.outputChannels = 1
+    monitor.changed(duplex)
+    monitor.changed(duplex)
+    precondition(events.suffix(2).elementsEqual([replacement, duplex]))
     for _ in 0..<5 { monitor.settle { count += 1 } }
     try await Task.sleep(for: .milliseconds(600))
     precondition(count == 1)
     monitor.settle { count += 1 }
     monitor.cancel()
     monitor.changed(offline)
-    precondition(events.last == replacement)
+    precondition(events.last == duplex)
     try await Task.sleep(for: .milliseconds(550))
     precondition(count == 1)
     print(
