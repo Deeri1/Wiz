@@ -4,7 +4,7 @@
 
 English live captions for your Mac. Caption a video, follow a conversation through your microphone, or see both in one floating glass panel. Speech recognition runs on your Mac.
 
-**[Download Wiz for Apple silicon](https://github.com/Deeri1/Wiz/releases/latest/download/Wiz-0.2.0-arm64.dmg)** · [Installation help](Install.md) · [Releases and checksums](https://github.com/Deeri1/Wiz/releases)
+**[Download Wiz for Apple silicon](https://github.com/Deeri1/Wiz/releases/latest/download/Wiz-0.3.2-arm64.dmg)** · [Installation help](Install.md) · [Releases and checksums](https://github.com/Deeri1/Wiz/releases)
 
 Requires **macOS 26 or later** and **Apple silicon**. No browser extension, account, or subscription.
 
@@ -45,6 +45,8 @@ Balanced uses more processing power and can still misrecognize speech. The engin
 Run `./tools/benchmark.sh` to compare all three modes on three synthetic clips. It measures time from first audible sample to first provisional result on the main thread, excluding setup, hardware capture and screen rendering. Process CPU time excludes system services. See `build/latency-*.log` for timestamped results.
 
 ## Using the overlay
+
+Wiz scrolls up to three lines and keeps each active audio source visible. Turn on **Click-through** in the menu bar to interact with windows underneath the captions. Turn it off to use the overlay controls again.
 
 Hover over the captions to reveal the text size, save, and stop controls.
 
