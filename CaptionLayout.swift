@@ -19,27 +19,59 @@ struct CaptionLayout {
     return NSFont(descriptor: rounded, size: size) ?? plain
   }
 
+  private struct Wrap {
+    var text = ""
+    var ends = [Int]()
+  }
+  private var wraps = [Wrap(), Wrap()]
+  private var currentFont = font(23)
+  private var currentWidth: CGFloat = 0
+
   // Wrap from the beginning so a new word never reflows the previous line.
-  static func rows(
+  mutating func rows(
     lines: [String], pending: [String], width: CGFloat, size: CGFloat,
     height: CGFloat, combined: Bool, recent: Int
   ) -> [CaptionRow] {
-    let font = font(size)
     let available = max(1, width - (combined ? 66 : 36))
+    if currentFont.pointSize != size || currentWidth != available {
+      wraps = [Wrap(), Wrap()]
+      currentWidth = available
+      if currentFont.pointSize != size { currentFont = Self.font(size) }
+    }
+    let font = currentFont
     let active = lines.filter { !$0.isEmpty }.count
     let lineHeight = ceil(font.ascender - font.descender + font.leading) + 2
     let budget = max(active, min(3, Int((height - 16) / lineHeight)))
     var groups = [[CaptionRow](), [CaptionRow]()]
-    for i in lines.indices where !lines[i].isEmpty {
+    for i in lines.indices {
       let string = lines[i] as NSString
       let split = string.length - pending[i].utf16.count
-      let typesetter = CTTypesetterCreateWithAttributedString(
-        NSAttributedString(string: lines[i], attributes: [.font: font]))
-      var offset = 0
-      while offset < string.length {
-        var length = CTTypesetterSuggestLineBreak(typesetter, offset, available)
-        if length < 1 { length = string.rangeOfComposedCharacterSequence(at: offset).length }
-        let end = offset + length
+      if !lines[i].utf8.elementsEqual(wraps[i].text.utf8) {
+        // Recheck the last word and its preceding break on append. Corrections
+        // and shifts of the retained transcript start a fresh wrap.
+        if lines[i].utf8.starts(with: wraps[i].text.utf8) {
+          wraps[i].ends.removeLast(min(2, wraps[i].ends.count))
+        } else {
+          wraps[i].ends.removeAll(keepingCapacity: true)
+        }
+        wraps[i].text = lines[i]
+        guard string.length > 0 else { continue }
+        let typesetter = CTTypesetterCreateWithAttributedString(
+          NSAttributedString(string: lines[i], attributes: [.font: font]))
+        var offset = wraps[i].ends.last ?? 0
+        while offset < string.length {
+          var length = CTTypesetterSuggestLineBreak(typesetter, offset, available)
+          if length < 1 { length = string.rangeOfComposedCharacterSequence(at: offset).length }
+          offset += length
+          wraps[i].ends.append(offset)
+        }
+      }
+      // Only materialize text that can appear in the panel.
+      let ends = wraps[i].ends
+      for index in ends.indices.reversed() {
+        let end = ends[index]
+        let offset = index == 0 ? 0 : ends[index - 1]
+        let length = end - offset
         let part = string.substring(with: NSRange(location: offset, length: length))
           .trimmingCharacters(in: .whitespacesAndNewlines)
         let draft =
@@ -54,8 +86,9 @@ struct CaptionLayout {
             CaptionRow(
               id: .init(source: i, offset: offset), text: part, pending: draft, showsIcon: false))
         }
-        offset = end
+        if groups[i].count == budget { break }
       }
+      groups[i].reverse()
     }
     // Reserve one row for each active speaker. Give overflow to the latest.
     let other = 1 - recent

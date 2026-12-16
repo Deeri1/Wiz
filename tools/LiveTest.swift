@@ -14,16 +14,25 @@ import Foundation
 
     let sample =
       String(repeating: "Read this phrase and keep the last word visible. ", count: 10) + "End"
+    var layout = CaptionLayout()
     for size in [14.0, 23, 40] {
       for width in [360.0, 680, 1200] {
         for recent in 0...1 {
-          let both = CaptionLayout.rows(
+          let both = layout.rows(
             lines: [sample, sample], pending: ["End", "End"], width: width,
             size: size, height: 190, combined: true, recent: recent)
           precondition(both.count == 3 && both.filter(\.showsIcon).count == 2)
           precondition(both.filter { $0.id.source == recent }.count == 2)
           precondition(both.filter { $0.pending == "End" }.count == 2)
-          let one = CaptionLayout.rows(
+          for suffix in [" and", " and more", " corrected", " 👋", ""] {
+            var cold = CaptionLayout()
+            let lines = [sample + suffix, sample]
+            let cached = layout.rows(lines: lines, pending: [suffix, ""], width: width,
+              size: size, height: 190, combined: true, recent: recent)
+            precondition(cached == cold.rows(lines: lines, pending: [suffix, ""], width: width,
+              size: size, height: 190, combined: true, recent: recent))
+          }
+          let one = layout.rows(
             lines: [sample, ""], pending: ["", ""], width: width, size: size,
             height: 52, combined: false, recent: 0)
           precondition(one.count <= 2 && one.last!.text.hasSuffix("End"))

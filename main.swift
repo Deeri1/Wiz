@@ -11,7 +11,9 @@ import Carbon.HIToolbox
     private var resumeOnWake = false
     private var recent = 0
     private var context = ["",""]
-    @Published var rows = [CaptionRow]()
+    private var captionLayout = CaptionLayout()
+    let canvas = CaptionCanvas()
+    @Published private(set) var captionHeight: CGFloat = 0
     var clickThrough = UserDefaults.standard.bool(forKey:"clickThrough")
     var pending = ["",""]
     @Published var hover = false
@@ -141,9 +143,10 @@ import Carbon.HIToolbox
     }
 
     private func layoutCaptions() {
-        let next = CaptionLayout.rows(lines:lines,pending:pending,width:panel.frame.width,
+        let next = captionLayout.rows(lines:lines,pending:pending,width:panel.frame.width,
             size:size,height:panel.heightLimit,combined:mode == 2,recent:recent)
-        if rows != next { rows = next }
+        let height = canvas.update(next, size:size, combined:mode == 2)
+        if captionHeight != height { captionHeight = height }
     }
     private var lastWidth: CGFloat = 0
     func windowDidResize(_ notification:Notification) {
