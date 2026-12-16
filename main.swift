@@ -6,6 +6,8 @@ import Carbon.HIToolbox
     let names = ["Mac audio","Microphone","Mac + microphone"]
     var recognition = Recognition.selected
     private let routes = RouteMonitor()
+    private var microphoneUID = UserDefaults.standard.string(forKey:"microphoneUID")
+    private var microphoneName = UserDefaults.standard.string(forKey:"microphoneName") ?? "Selected microphone"
     private var resumeOnWake = false
     private var recent = 0
     private var context = ["",""]
@@ -86,6 +88,8 @@ import Carbon.HIToolbox
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title:"Audio source"))
         for i in names.indices { _ = add(names[i],#selector(selectSource),i,mode==i) }
+        let inputItem = add("Microphone input",#selector(noop))
+        inputItem.submenu = microphoneMenu()
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title:"Recognition"))
         for (i,choice) in Recognition.allCases.enumerated() {
@@ -194,6 +198,42 @@ import Carbon.HIToolbox
         }
         panel.orderFrontRegardless()
     }
+    func microphoneMenu() -> NSMenu {
+        let menu = NSMenu()
+        let devices = Microphone.available()
+        let systemID = AudioRoute.current(mode:1).input
+        let systemName = devices.first { $0.id == systemID }?.name
+        let label = systemName.map { "System Default (\($0))" } ?? "System Default"
+        let automatic = menu.addItem(withTitle:label,action:#selector(selectMicrophone),keyEquivalent:"")
+        automatic.target = self
+        automatic.state = microphoneUID == nil ? .on : .off
+        menu.addItem(.separator())
+        if let microphoneUID, !devices.contains(where:{ $0.uid == microphoneUID }) {
+            let offline = menu.addItem(withTitle:"\(microphoneName) (disconnected)",action:nil,keyEquivalent:"")
+            offline.state = .on
+        }
+        if devices.isEmpty {
+            menu.addItem(withTitle:"No inputs available",action:nil,keyEquivalent:"")
+        }
+        for device in devices {
+            let choice = menu.addItem(withTitle:device.name,action:#selector(selectMicrophone),keyEquivalent:"")
+            choice.representedObject = device.uid
+            choice.target = self
+            choice.state = device.uid == microphoneUID ? .on : .off
+        }
+        return menu
+    }
+
+    @objc func selectMicrophone(_ sender:NSMenuItem) {
+        let uid = sender.representedObject as? String
+        guard uid != microphoneUID else { return }
+        microphoneUID = uid
+        microphoneName = uid == nil ? "System Default" : sender.title
+        UserDefaults.standard.set(uid,forKey:"microphoneUID")
+        UserDefaults.standard.set(microphoneName,forKey:"microphoneName")
+        if running && mode != 0 { start(clear:false) }
+    }
+
     @objc func selectSource(_ sender:NSMenuItem) {
         guard mode != sender.tag else { return }
         let resume = running
@@ -216,7 +256,7 @@ import Carbon.HIToolbox
     func start(clear:Bool) {
         stop()
         let token = session
-        routes.watch(mode:mode) { [weak self] _ in
+        routes.watch(mode:mode,microphoneUID:microphoneUID) { [weak self] _ in
             guard let self, self.session == token else { return }
             self.start(clear:self.waitingForStart && clear)
         }
@@ -227,18 +267,24 @@ import Carbon.HIToolbox
         panel.orderFrontRegardless()
         setup = Task { [self] in
             do {
-                if mode != 0 {
+                let route = AudioRoute.current(mode:mode,microphoneUID:microphoneUID)
+                let missingMic = route.input == 0
+                if route.output == 0 || (mode == 1 && missingMic) {
+                    hint = mode == 1 ? "Waiting for \(microphoneName)…" : "Waiting for audio output…"
+                    return
+                }
+                if mode != 0 && !missingMic {
                     guard await AVCaptureDevice.requestAccess(for:.audio) else { throw Problem("Allow Wiz in System Settings → Privacy & Security → Microphone.") }
                 }
                 try Task.checkCancellation()
-                guard AudioRoute.current(mode:mode).ready else {
-                    hint = "Waiting for an audio device…"
-                    return
+                if missingMic {
+                    status = "Mac audio · Mic disconnected"
+                    updateIcon()
                 }
-                for i in mode == 2 ? [0,1]:[mode] {
+                for i in mode == 2 ? (missingMic ? [0] : [0,1]) : [mode] {
                     let channel = Channel(mode:recognition)
                     channels.append(channel)
-                    let rate = try channel.prepareCapture(mic:i == 1)
+                    let rate = try channel.prepareCapture(mic:i == 1,input:microphoneUID == nil ? nil : route.input)
                     try await channel.listen(rate:rate,result:{ [weak self] frame in
                         guard let self, token == self.session else { return }
                         self.receive(i,frame)

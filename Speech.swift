@@ -48,12 +48,16 @@ final class Channel: @unchecked Sendable {
     var engine: AVAudioEngine?
     var stride = 1
 
-    func prepareCapture(mic: Bool) throws -> Double {
+    func prepareCapture(mic: Bool, input: AudioDeviceID? = nil) throws -> Double {
         let stream = raw.continuation
         if mic {
             let audio = AVAudioEngine()
             let node = audio.inputNode
-            let format = node.outputFormat(forBus:0)
+            if let input {
+                guard let unit = node.audioUnit else { throw Problem("Microphone input is unavailable.") }
+                try Microphone.select(input,on:unit)
+            }
+            let format = node.inputFormat(forBus:0)
             guard format.sampleRate > 0, format.channelCount > 0 else { throw Problem("No microphone available.") }
             node.installTap(onBus:0, bufferSize:1024, format:format) { buffer,_ in
                 if let p = buffer.floatChannelData?[0] {

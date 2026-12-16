@@ -16,7 +16,7 @@ This preview uses an ad hoc signature. Apple has not notarized it. Only proceed 
 
 ## If captions stay blank
 
-Check System Settings → Privacy & Security → Screen & System Audio Recording (system audio only) or Microphone. Quit and reopen Wiz after changing permissions. Wiz follows the default audio devices automatically. If it stays silent after a device switch, stop and restart captions. In combined mode, use headphones to keep the microphone from picking up the speakers.
+Check System Settings → Privacy & Security → Screen & System Audio Recording (system audio only) or Microphone. Quit and reopen Wiz after changing permissions. Wiz follows the default audio devices automatically unless you choose a specific microphone under **Microphone input**. If that input is disconnected, choose **System Default** or reconnect the device. If it stays silent after a device switch, stop and restart captions. In combined mode, use headphones to keep the microphone from picking up the speakers.
 
 ## Saving text
 

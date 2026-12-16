@@ -6,7 +6,7 @@ struct AudioRoute: Equatable {
   var output: AudioDeviceID?
   var ready: Bool { input != 0 && output != 0 }
 
-  static func current(mode: Int) -> Self {
+  static func current(mode: Int, microphoneUID: String? = nil) -> Self {
     func device(_ selector: AudioObjectPropertySelector) -> AudioDeviceID {
       var address = AudioObjectPropertyAddress(
         mSelector: selector,
@@ -19,7 +19,12 @@ struct AudioRoute: Equatable {
       return status == noErr ? id : 0
     }
     return Self(
-      input: mode == 0 ? nil : device(kAudioHardwarePropertyDefaultInputDevice),
+      input: mode == 0
+        ? nil
+        : Microphone.resolve(
+          uid: microphoneUID,
+          system: device(kAudioHardwarePropertyDefaultInputDevice),
+          devices: microphoneUID == nil ? [] : Microphone.available()),
       output: mode == 1 ? nil : device(kAudioHardwarePropertyDefaultOutputDevice))
   }
 }
@@ -38,19 +43,24 @@ struct AudioRoute: Equatable {
     onChange?(route)
   }
 
-  func watch(mode: Int, change: @escaping @MainActor (AudioRoute) -> Void) {
+  func watch(
+    mode: Int, microphoneUID: String? = nil, change: @escaping @MainActor (AudioRoute) -> Void
+  ) {
     cancel()
     let token = generation
-    last = AudioRoute.current(mode: mode)
+    last = AudioRoute.current(mode: mode, microphoneUID: microphoneUID)
     onChange = change
     let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
       Task { @MainActor in
         guard let self, self.generation == token else { return }
-        self.settle { [weak self] in self?.changed(.current(mode: mode)) }
+        self.settle { [weak self] in
+          self?.changed(.current(mode: mode, microphoneUID: microphoneUID))
+        }
       }
     }
     for selector in [
       kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice,
+      kAudioHardwarePropertyDevices,
     ] {
       var address = AudioObjectPropertyAddress(
         mSelector: selector,

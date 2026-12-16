@@ -20,6 +20,12 @@ Requires **macOS 26 or later** and **Apple silicon**. No browser extension, acco
 
 Wiz starts with capture off. It has no Dock icon. macOS may need to download the English speech model once.
 
+## Choose a microphone
+
+Open **Microphone input** in the Wiz menu. **System Default** follows macOS. Choose an individual device to remember it for Wiz only. Selecting an input leaves the audio source unchanged. Use **Microphone** or **Mac + microphone** to caption it.
+
+Switching inputs briefly reconnects capture and keeps the transcript. If your chosen microphone disconnects, Wiz waits for it to return. Mac audio captions continue in combined mode. You can choose another device at any time.
+
 ## Recognition modes
 
 Choose a mode under **Recognition** in the Wiz menu. Each input has its own recognition session.

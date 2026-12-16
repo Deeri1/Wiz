@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build
-swiftc -O -target arm64-apple-macos26 Recognition.swift Speech.swift SystemAudioTap.swift tools/Latency.swift -o build/latency
+swiftc -O -target arm64-apple-macos26 Recognition.swift Speech.swift Microphones.swift SystemAudioTap.swift tools/Latency.swift -o build/latency
 i=0
 for phrase in 'The quick brown fox jumps over the lazy dog. Please check the weather before leaving home.' \
               "Good morning everyone. Today we're testing how quickly captions appear on screen." \

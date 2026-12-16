@@ -27,6 +27,17 @@ import Foundation
         }
       }
     }
+    let inputs = [Microphone(id: 42, uid: "usb", name: "USB")]
+    precondition(Microphone.resolve(uid: nil, system: 9, devices: inputs) == 9)
+    precondition(Microphone.resolve(uid: "usb", system: 9, devices: inputs) == 42)
+    precondition(Microphone.resolve(uid: "usb", system: 9, devices: []) == 0)
+    let returned = [Microphone(id: 88, uid: "usb", name: "USB")]
+    precondition(Microphone.resolve(uid: "usb", system: 9, devices: returned) == 88)
+    precondition(AudioRoute.current(mode: 0, microphoneUID: "missing").input == nil)
+    precondition(AudioRoute.current(mode: 2, microphoneUID: "missing").input == 0)
+    for device in Microphone.available() {
+      precondition(AudioRoute.current(mode: 1, microphoneUID: device.uid).input == device.id)
+    }
     let route = AudioRoute.current(mode: 2)
     precondition(
       AudioRoute.current(mode: 0).input == nil && AudioRoute.current(mode: 1).output == nil)
