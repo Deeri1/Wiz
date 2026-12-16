@@ -2,7 +2,7 @@ import AVFoundation
 import Speech
 
 // Regression: four seconds of instrumental audio, then a voice over the
-// continuing accompaniment. Neither setting may gate the desktop stream.
+// continuing accompaniment. Preserve the initial words after the music starts.
 @main struct MusicTest {
   @MainActor static func main() async throws {
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: CommandLine.arguments[1]))
@@ -11,12 +11,9 @@ import Speech
       pcmFormat: file.processingFormat, frameCapacity: UInt32(file.length))!
     try file.read(into: buffer)
     let voice = buffer.floatChannelData![0]
-    let channels = [true, false].map {
-      Channel(mode: .balanced, source: .mac, filterMicrophone: $0)
-    }
+    let channels = [Channel(mode: .balanced), Channel(mode: .fast)]
     var results = ["", ""]
     for (i, channel) in channels.enumerated() {
-      precondition(!channel.speechDetection)
       try await channel.listen(
         rate: Double(rate),
         result: { frame in

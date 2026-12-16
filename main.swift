@@ -5,7 +5,6 @@ import Carbon.HIToolbox
 @MainActor final class Wiz:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate,ObservableObject {
     let names = ["Mac audio","Microphone","Mac + microphone"]
     var recognition = Recognition.selected
-    var filterMicrophone = UserDefaults.standard.bool(forKey:"filterMicrophone")
     private let routes = RouteMonitor()
     private var microphoneUID = UserDefaults.standard.string(forKey:"microphoneUID")
     private var microphoneName = UserDefaults.standard.string(forKey:"microphoneName") ?? "Selected microphone"
@@ -100,9 +99,6 @@ import Carbon.HIToolbox
             _ = add(choice.rawValue,#selector(selectRecognition),i,recognition == choice)
         }
         menu.addItem(.separator())
-        if mode != 0 {
-            _ = add("Filter non-speech on mic",#selector(toggleDetection),-1,filterMicrophone)
-        }
         if !running && panel.isVisible {
             _ = add("Hide preview",#selector(hidePreview))
         } else {
@@ -249,11 +245,6 @@ import Carbon.HIToolbox
         UserDefaults.standard.set(mode,forKey:"source")
         if resume { start(clear:false) }
     }
-    @objc func toggleDetection() {
-        filterMicrophone.toggle()
-        UserDefaults.standard.set(filterMicrophone,forKey:"filterMicrophone")
-        if running { start(clear:false) }
-    }
     @objc func selectRecognition(_ sender:NSMenuItem) {
         let choice = Recognition.allCases[sender.tag]
         guard recognition != choice else { return }
@@ -278,7 +269,7 @@ import Carbon.HIToolbox
     }
 
     private func openChannel(_ i:Int, route:AudioRoute, token:Int) async throws {
-        let channel = Channel(mode:recognition,source:i == 0 ? .mac : .microphone,filterMicrophone:filterMicrophone)
+        let channel = Channel(mode:recognition)
         channels.append(channel)
         let rate = try channel.prepareCapture(mic:i == 1,input:microphoneUID == nil ? nil : route.input)
         try await channel.listen(rate:rate,result:{ [weak self,weak channel] frame in

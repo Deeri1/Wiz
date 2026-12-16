@@ -3,12 +3,14 @@ import Foundation
 
 @main struct LiveTest {
   @MainActor static func main() async throws {
-    var gate = SilenceGate(rate: 48000)
+    let gate = CaptureActivity(rate: 48000)
     let quiet = [Float](repeating: 0, count: 480)
-    for _ in 0..<400 { precondition(gate.accepts(quiet)) }
-    precondition(!gate.accepts(quiet))
-    precondition(gate.accepts([0.000001]))
-    precondition(gate.accepts(quiet))
+    precondition(!gate.forward(quiet, count: quiet.count))
+    precondition(gate.forward([0.000001], count: 1))
+    for _ in 0..<400 { precondition(gate.forward(quiet, count: quiet.count)) }
+    precondition(!gate.forward(quiet, count: quiet.count))
+    precondition(gate.forward([0.000001], count: 1))
+    precondition(gate.forward(quiet, count: quiet.count))
 
     let sample =
       String(repeating: "Read this phrase and keep the last word visible. ", count: 10) + "End"

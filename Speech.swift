@@ -6,34 +6,29 @@ struct Problem: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
-// Keep a full silence tail for sentence finalization. Skip only digital zero,
-// so even quiet microphone speech passes through without a noise threshold.
-struct SilenceGate {
-    let limit: Int
-    private var silentFrames = 0
-    init(rate: Double) { limit = Int(rate * 4) }
-    mutating func accepts(_ samples: [Float]) -> Bool {
-        if samples.contains(where: { $0 != 0 }) {
-            silentFrames = 0
-            return true
-        }
-        guard silentFrames < limit else { return false }
-        silentFrames += samples.count
-        return true
+// Owned by one serial audio callback. A running output process can still
+// be silent, so examine the signal before copying it off the audio thread.
+final class CaptureActivity: @unchecked Sendable {
+  var tailSamples: Int
+  private var remaining = 0
+  init(rate: Double) { tailSamples = Int(rate) * 4 }
+  func forward(_ samples: UnsafePointer<Float>, count: Int) -> Bool {
+    if UnsafeBufferPointer(start: samples, count: count).contains(where: { $0 != 0 }) {
+      remaining = tailSamples
+      return true
     }
+    guard remaining > 0 else { return false }
+    remaining = max(0, remaining - count)
+    return true
+  }
 }
 
 final class Channel: @unchecked Sendable {
     let raw = AsyncStream<[Float]>.makeStream(bufferingPolicy: .bufferingNewest(256))
     let input = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(80))
     let mode: Recognition
-    let speechDetection: Bool
     let modules: [any SpeechModule]
-    enum Source { case mac, microphone }
-    init(mode: Recognition, source: Source = .mac, filterMicrophone: Bool = false) {
-        // Singing over music can remain below a speech-only detector's threshold.
-        // Always deliver Mac playback, including the lead-in, to the recognizers.
-        self.speechDetection = source == .microphone && filterMicrophone
+    init(mode: Recognition) {
         self.mode = mode
         let english = Locale(identifier:"en_US")
         var list = [any SpeechModule]()
@@ -103,22 +98,19 @@ final class Channel: @unchecked Sendable {
               let source = AVAudioFormat(standardFormatWithSampleRate:rate,channels:1),
               let converter = AVAudioConverter(from:source,to:target) else { throw Problem("Unsupported audio format.") }
         converter.primeMethod = .none
-        let detector = speechDetection ? try VoiceGate(format:target) : nil
         let recognizer = analyzer
         let sequence = input.stream
         try Task.checkCancellation()
         let output = input.continuation
-        // About two 512-frame callbacks at 48 kHz in low-latency mode.
-        let minimumFrames = Int(rate / (mode == .accurate ? 16 : 50))
+        // Fewer converter and analyzer calls in Balanced. At 48 kHz this groups four 512-frame callbacks.
+        let minimumFrames = Int(rate / (mode == .accurate ? 16 : mode == .balanced ? 25 : 50))
         tasks.append(Task.detached { [chunks = raw.stream] in
             var batch = [Float]()
             batch.reserveCapacity(minimumFrames + 1024)
-            var gate = SilenceGate(rate:rate)
             var reusable: AVAudioPCMBuffer?
             var started = false
             defer { output.finish() }
             for await chunk in chunks {
-                guard gate.accepts(chunk) else { continue }
                 batch += chunk
                 guard batch.count >= minimumFrames else { continue }
                 let n = AVAudioFrameCount(batch.count)
@@ -141,11 +133,6 @@ final class Channel: @unchecked Sendable {
                 if let error { await failure(error); return }
                 guard dst.frameLength > 0 else { continue }
                 do {
-                    let accepted: AVAudioPCMBuffer
-                    if let detector {
-                        guard let speech = try detector.process(dst) else { continue }
-                        accepted = speech
-                    } else { accepted = dst }
                     if !started {
                         try Task.checkCancellation()
                         try await recognizer.prepareToAnalyze(in:target)
@@ -153,7 +140,7 @@ final class Channel: @unchecked Sendable {
                         try await recognizer.start(inputSequence:sequence)
                         started = true
                     }
-                    output.yield(AnalyzerInput(buffer:accepted))
+                    output.yield(AnalyzerInput(buffer:dst))
                 } catch {
                     if !Task.isCancelled { await failure(error) }
                     return

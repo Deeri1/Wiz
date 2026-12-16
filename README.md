@@ -26,11 +26,9 @@ Open **Microphone input** in the Wiz menu. **System Default** follows macOS. Cho
 
 Switching inputs briefly reconnects capture and keeps the transcript. If your chosen microphone disconnects, Wiz waits for it to return. Mac audio captions continue in combined mode. You can choose another device at any time.
 
-## Music and microphone filtering
+## Audio and silence
 
-Wiz sends Mac audio directly to the recognizers as soon as audio starts. Instrumental introductions and vocals both pass through. During digital silence, Wiz stops forwarding samples after a short tail. Songs with overlapping instruments can still be difficult to transcribe.
-
-In microphone modes, **Filter non-speech on mic** is optional and off by default. It uses a local voice detector and up to 500 ms of recent audio to reduce background noise sent for transcription. Leave it off for singing or very soft speech. The filter never applies to Mac audio. Changing the setting restarts capture and keeps your transcript. Stop captions to release the microphone.
+Wiz starts transcription when audio arrives. Mac audio and microphone input each pass directly to the recognizers, including quiet voices and singing over music. Wiz skips digital silence after four seconds to let the recognizers finish a phrase. Stop captions to release the microphone.
 
 ## Recognition modes
 
@@ -83,7 +81,5 @@ open build/Wiz.app
 Run `./tools/test.sh` for a two-stream test using synthesized speech and the English model. It does not access the microphone or desktop audio. Run `./package.sh` to create a DMG and SHA-256 checksum in `build/`. Ad hoc builds may need fresh permission grants.
 
 ## Credits
-
-Wiz bundles [Silero VAD](https://github.com/snakers4/silero-vad) v6.0.0, converted to Core ML by [FluidInference](https://huggingface.co/FluidInference/silero-vad-coreml/tree/b419383c55c110e2c9271fa6ee0ea83d03c70d96/silero-vad-unified-v6.0.0.mlmodelc). See the [Silero license](Resources/Silero-LICENSE) and [FluidAudio license](Resources/FluidAudio-LICENSE).
 
 SystemAudioTap.swift adapts Mathieu Jouhet's [Subtitles at dfe4b08](https://github.com/daformat/subtitles/tree/dfe4b08) under the [BSD Zero Clause License](Subtitles-LICENSE).

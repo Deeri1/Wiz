@@ -66,13 +66,15 @@ struct Overlay:View {
                         .font(Font(CaptionLayout.font(wiz.size)))
                         .lineLimit(1).minimumScaleFactor(0.95)
                         .frame(maxWidth:.infinity,alignment:.leading)
-                        .contentTransition(reduceMotion ? .identity : .interpolate)
+                        .contentTransition(.identity)
                 }
                 .transition(.asymmetric(insertion:.offset(y:8).combined(with:.opacity),
                                          removal:.offset(y:-8).combined(with:.opacity)))
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration:0.14), value:wiz.rows)
+        // Animate the scroll only. A word edit shouldn't redraw the whole
+        // glass panel for multiple display frames.
+        .animation(reduceMotion ? nil : .easeOut(duration:0.12), value:wiz.rows.map(\.id))
         .fixedSize(horizontal:false,vertical:true)
         .onGeometryChange(for:CGFloat.self) { $0.size.height } action: { height in
             wiz.panel.fit(height, hovered:wiz.hover)
