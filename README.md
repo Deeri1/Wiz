@@ -4,7 +4,7 @@
 
 English live captions for your Mac. Caption a video, follow a conversation through your microphone, or see both in one floating glass panel. Speech recognition runs on your Mac.
 
-**[Download Wiz for Apple silicon](https://github.com/Deeri1/Wiz/releases/latest/download/Wiz-0.3.2-arm64.dmg)** · [Installation help](Install.md) · [Releases and checksums](https://github.com/Deeri1/Wiz/releases)
+**[Download Wiz for Apple silicon](https://github.com/Deeri1/Wiz/releases/latest/download/Wiz-0.4.3-arm64.dmg)** · [Installation help](Install.md) · [Releases and checksums](https://github.com/Deeri1/Wiz/releases)
 
 Requires **macOS 26 or later** and **Apple silicon**. No browser extension, account, or subscription.
 
