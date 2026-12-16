@@ -16,8 +16,13 @@ This preview uses an ad hoc signature. Apple has not notarized it. Only proceed 
 
 ## If captions stay blank
 
-Check System Settings → Privacy & Security → Screen & System Audio Recording (system audio only) or Microphone. Quit and reopen Wiz after changing permissions. Try stopping and starting captions after switching speakers or headphones. In combined mode, use headphones to keep the microphone from picking up the speakers.
+Check System Settings → Privacy & Security → Screen & System Audio Recording (system audio only) or Microphone. Quit and reopen Wiz after changing permissions. Wiz follows the default audio devices automatically. If it stays silent after a device switch, stop and restart captions. In combined mode, use headphones to keep the microphone from picking up the speakers.
 
 ## Saving text
 
 Choose Save transcript from the menu while captioning or after stopping. A new session or quitting clears unsaved text. No audio recording is saved.
+
+
+## Clicking through captions
+
+Enable Click-through in the Wiz menu to use the app beneath the glass. Turn it off in the menu to move or resize the overlay. Hide preview closes the sample panel without starting capture.

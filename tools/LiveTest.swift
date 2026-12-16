@@ -1,0 +1,60 @@
+import Foundation
+
+@main struct LiveTest {
+  @MainActor static func main() async throws {
+    var gate = SilenceGate(rate: 48000)
+    let quiet = [Float](repeating: 0, count: 480)
+    for _ in 0..<400 { precondition(gate.accepts(quiet)) }
+    precondition(!gate.accepts(quiet))
+    precondition(gate.accepts([0.000001]))
+    precondition(gate.accepts(quiet))
+
+    let sample =
+      String(repeating: "Read this phrase and keep the last word visible. ", count: 10) + "End"
+    for size in [14.0, 23, 40] {
+      for width in [360.0, 680, 1200] {
+        for recent in 0...1 {
+          let both = CaptionLayout.rows(
+            lines: [sample, sample], pending: ["End", "End"], width: width,
+            size: size, height: 190, combined: true, recent: recent)
+          precondition(both.count == 3 && both.filter(\.showsIcon).count == 2)
+          precondition(both.filter { $0.id.source == recent }.count == 2)
+          precondition(both.filter { $0.pending == "End" }.count == 2)
+          let one = CaptionLayout.rows(
+            lines: [sample, ""], pending: ["", ""], width: width, size: size,
+            height: 52, combined: false, recent: 0)
+          precondition(one.count <= 2 && one.last!.text.hasSuffix("End"))
+        }
+      }
+    }
+    let route = AudioRoute.current(mode: 2)
+    precondition(
+      AudioRoute.current(mode: 0).input == nil && AudioRoute.current(mode: 1).output == nil)
+    precondition(AudioRoute(input: nil, output: 1).ready)
+    precondition(!AudioRoute(input: 0, output: 1).ready)
+    let monitor = RouteMonitor()
+    var count = 0
+    var events = [AudioRoute]()
+    monitor.watch(mode: 2) { events.append($0) }
+    let offline = AudioRoute(input: 0, output: 0)
+    let replacement = AudioRoute(input: 9234, output: 8876)
+    monitor.changed(route)
+    monitor.changed(offline)
+    monitor.changed(offline)
+    monitor.changed(replacement)
+    monitor.changed(replacement)
+    precondition(events == (route == offline ? [replacement] : [offline, replacement]))
+    for _ in 0..<5 { monitor.settle { count += 1 } }
+    try await Task.sleep(for: .milliseconds(600))
+    precondition(count == 1)
+    monitor.settle { count += 1 }
+    monitor.cancel()
+    monitor.changed(offline)
+    precondition(events.last == replacement)
+    try await Task.sleep(for: .milliseconds(550))
+    precondition(count == 1)
+    print(
+      "Silence, wrapping and device notification checks passed. Both devices available", route.ready
+    )
+  }
+}

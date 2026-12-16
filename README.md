@@ -47,7 +47,7 @@ Hover over the captions to reveal the text size, save, and stop controls.
 | To | Action |
 | --- | --- |
 | Move the panel | Drag the text or the title that appears on hover. |
-| Change its size | Drag an edge. The height follows the text up to the limit you set. |
+| Change its size | Drag an edge. Height adjusts in whole lines, up to three, with room for each active source. |
 | Change contrast or type size | Use Glass opacity or text controls in the menu bar. |
 | Save a transcript | Choose Save transcript during a session or after stopping, before starting another session or quitting. |
 

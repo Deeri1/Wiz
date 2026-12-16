@@ -5,12 +5,18 @@ import Carbon.HIToolbox
 @MainActor final class Wiz:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate,ObservableObject {
     let names = ["Mac audio","Microphone","Mac + microphone"]
     var recognition = Recognition.selected
-    @Published var pending = ["",""]
+    private let routes = RouteMonitor()
+    private var resumeOnWake = false
+    private var recent = 0
+    private var context = ["",""]
+    @Published var rows = [CaptionRow]()
+    var clickThrough = UserDefaults.standard.bool(forKey:"clickThrough")
+    var pending = ["",""]
     @Published var hover = false
     @Published var mode = UserDefaults.standard.integer(forKey:"source")
     @Published var size = UserDefaults.standard.double(forKey:"font").nonzero ?? 23
     @Published var shade = UserDefaults.standard.double(forKey:"shade").nonzero ?? 0.48
-    @Published var lines = ["",""]
+    var lines = ["",""] { didSet { layoutCaptions() } }
     @Published var status = ""
     @Published var hint = ""
     var history = [String]()
@@ -25,6 +31,10 @@ import Carbon.HIToolbox
     let panel = CaptionPanel(contentRect:NSRect(x:0,y:0,width:680,height:162),styleMask:[.borderless,.resizable,.nonactivatingPanel],backing:.buffered,defer:false)
     var shortcut:EventHotKeyRef?
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(self, selector:#selector(sleeping), name:NSWorkspace.willSleepNotification,object:nil)
+        workspace.addObserver(self, selector:#selector(waking), name:NSWorkspace.didWakeNotification,object:nil)
+        panel.ignoresMouseEvents = clickThrough
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hidesOnDeactivate = false
@@ -82,7 +92,12 @@ import Carbon.HIToolbox
             _ = add(choice.rawValue,#selector(selectRecognition),i,recognition == choice)
         }
         menu.addItem(.separator())
-        _ = add(running ? "Show captions":"Preview overlay",#selector(preview))
+        if !running && panel.isVisible {
+            _ = add("Hide preview",#selector(hidePreview))
+        } else {
+            _ = add(running ? "Show captions":"Preview overlay",#selector(preview))
+        }
+        _ = add("Click-through",#selector(toggleClickThrough),-1,clickThrough)
         _ = add("Reset position and size",#selector(reset))
         _ = add("Smaller text",#selector(changeSize),-2)
         _ = add("Larger text",#selector(changeSize),2)
@@ -99,6 +114,37 @@ import Carbon.HIToolbox
         _ = add("Audio permissions…",#selector(privacy))
         _ = add("Quit Wiz",#selector(quit))
     }
+    @objc func toggleClickThrough() {
+        clickThrough.toggle()
+        UserDefaults.standard.set(clickThrough,forKey:"clickThrough")
+        panel.ignoresMouseEvents = clickThrough
+        hover = false
+        panel.fit(panel.measuredHeight,hovered:false)
+        if !running && panel.isVisible { preview() }
+    }
+
+    @objc private func sleeping() {
+        guard running else { return }
+        stop()
+        resumeOnWake = true
+    }
+
+    @objc private func waking() {
+        if resumeOnWake { start(clear:false) }
+    }
+
+    private func layoutCaptions() {
+        let next = CaptionLayout.rows(lines:lines,pending:pending,width:panel.frame.width,
+            size:size,height:panel.heightLimit,combined:mode == 2,recent:recent)
+        if rows != next { rows = next }
+    }
+    private var lastWidth: CGFloat = 0
+    func windowDidResize(_ notification:Notification) {
+        guard panel.frame.width != lastWidth else { return }
+        lastWidth = panel.frame.width
+        layoutCaptions()
+    }
+
     @objc func noop() {}
     @objc func privacy() { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!) }
     @objc func quit() { stop(); NSApp.terminate(nil) }
@@ -110,6 +156,7 @@ import Carbon.HIToolbox
     func adjust(_ amount:Double) {
         size = min(40,max(14,size+amount))
         UserDefaults.standard.set(size,forKey:"font")
+        layoutCaptions()
     }
     private var initialHeight: CGFloat = 0
     func windowWillStartLiveResize(_ notification: Notification) {
@@ -120,6 +167,7 @@ import Carbon.HIToolbox
             panel.heightLimit = max(52, panel.frame.height - (hover ? 27 : 0))
             UserDefaults.standard.set(panel.heightLimit,forKey:"heightLimit")
         }
+        layoutCaptions()
         panel.fit(panel.measuredHeight, hovered:hover)
     }
     @objc func reset() {
@@ -130,12 +178,19 @@ import Carbon.HIToolbox
     func positionPanel() {
         guard let frame = NSScreen.main?.visibleFrame else { return }
         panel.setFrame(NSRect(x:frame.midX-340,y:frame.minY+58,width:680,height:76),display:true)
+        layoutCaptions()
         panel.fit(panel.measuredHeight, hovered:hover)
+    }
+    @objc func hidePreview() {
+        guard !running else { return }
+        panel.orderOut(nil)
+        hover = false
     }
     @objc func preview() {
         if !running {
             status = "Preview"
-            lines = ["Drag these captions anywhere on your screen. Resize from an edge or corner.",""]
+            lines = [clickThrough ? "Click-through is on. Turn it off in the Wiz menu to move captions." :
+                "Drag these captions anywhere on your screen. Resize from an edge or corner.",""]
         }
         panel.orderFrontRegardless()
     }
@@ -157,9 +212,15 @@ import Carbon.HIToolbox
         if resume { start(clear:false) }
     }
     @objc func toggle() { if running { stop() } else { start(clear:true) } }
+    private var waitingForStart = false
     func start(clear:Bool) {
         stop()
         let token = session
+        routes.watch(mode:mode) { [weak self] _ in
+            guard let self, self.session == token else { return }
+            self.start(clear:self.waitingForStart && clear)
+        }
+        waitingForStart = true
         status = names[mode]
         hint = "Preparing English captions…"
 
@@ -170,6 +231,10 @@ import Carbon.HIToolbox
                     guard await AVCaptureDevice.requestAccess(for:.audio) else { throw Problem("Allow Wiz in System Settings → Privacy & Security → Microphone.") }
                 }
                 try Task.checkCancellation()
+                guard AudioRoute.current(mode:mode).ready else {
+                    hint = "Waiting for an audio device…"
+                    return
+                }
                 for i in mode == 2 ? [0,1]:[mode] {
                     let channel = Channel(mode:recognition)
                     channels.append(channel)
@@ -183,6 +248,7 @@ import Carbon.HIToolbox
                     try Task.checkCancellation()
                 }
                 for c in channels { try c.tap?.start(); try c.engine?.start() }
+                waitingForStart = false
                 if clear { history.removeAll() }
                 hint = "Listening…"
                 try await Task.sleep(for:.seconds(6))
@@ -203,17 +269,29 @@ import Carbon.HIToolbox
         let prefix = i == 0 ? "[Mac] ":"[Mic] "
         drafts[i] = frame.draft.isEmpty ? "" : prefix + frame.draft
         if !frame.commit.isEmpty { history.append(prefix + frame.commit) }
+        let visible = [context[i],frame.text].filter { !$0.isEmpty }.joined(separator:" ")
+        if !frame.commit.isEmpty {
+            // Keep a bounded prefix for scrolling across sentence boundaries.
+            context[i] = String((context[i] + " " + frame.commit).suffix(500))
+                .trimmingCharacters(in:.whitespacesAndNewlines)
+        }
+        guard visible != lines[i] || frame.pending != pending[i] else { return }
+        recent = i
         pending[i] = frame.pending
-        lines[i] = frame.text
+        lines[i] = visible
         if !panel.isVisible { panel.orderFrontRegardless() }
         expiry[i]?.cancel()
         expiry[i] = Task {
             do { try await Task.sleep(for:.seconds(5)) } catch { return }
+            context[i] = ""
+            pending[i] = ""
             lines[i] = ""
             if lines == ["",""] { panel.orderOut(nil) }
         }
     }
     func stop() {
+        routes.cancel()
+        resumeOnWake = false
         session += 1
         setup?.cancel()
         setup = nil
@@ -221,6 +299,7 @@ import Carbon.HIToolbox
         channels.removeAll()
         expiry.forEach { $0?.cancel() }
         history += drafts.filter { !$0.isEmpty }
+        context = ["",""]
         pending = ["",""]
         drafts = ["",""]
         lines = ["",""]

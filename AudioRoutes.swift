@@ -1,0 +1,84 @@
+import CoreAudio
+import Foundation
+
+struct AudioRoute: Equatable {
+  var input: AudioDeviceID?
+  var output: AudioDeviceID?
+  var ready: Bool { input != 0 && output != 0 }
+
+  static func current(mode: Int) -> Self {
+    func device(_ selector: AudioObjectPropertySelector) -> AudioDeviceID {
+      var address = AudioObjectPropertyAddress(
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+      var id: AudioDeviceID = 0
+      var bytes = UInt32(MemoryLayout.size(ofValue: id))
+      let status = AudioObjectGetPropertyData(
+        AudioObjectID(kAudioObjectSystemObject),
+        &address, 0, nil, &bytes, &id)
+      return status == noErr ? id : 0
+    }
+    return Self(
+      input: mode == 0 ? nil : device(kAudioHardwarePropertyDefaultInputDevice),
+      output: mode == 1 ? nil : device(kAudioHardwarePropertyDefaultOutputDevice))
+  }
+}
+
+@MainActor final class RouteMonitor {
+  private let system = AudioObjectID(kAudioObjectSystemObject)
+  private var listeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+  private var pending: Task<Void, Never>?
+  private var generation = 0
+  private var last: AudioRoute?
+  private var onChange: (@MainActor (AudioRoute) -> Void)?
+
+  func changed(_ route: AudioRoute) {
+    guard route != last else { return }
+    last = route
+    onChange?(route)
+  }
+
+  func watch(mode: Int, change: @escaping @MainActor (AudioRoute) -> Void) {
+    cancel()
+    let token = generation
+    last = AudioRoute.current(mode: mode)
+    onChange = change
+    let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+      Task { @MainActor in
+        guard let self, self.generation == token else { return }
+        self.settle { [weak self] in self?.changed(.current(mode: mode)) }
+      }
+    }
+    for selector in [
+      kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice,
+    ] {
+      var address = AudioObjectPropertyAddress(
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+      if AudioObjectAddPropertyListenerBlock(system, &address, .main, listener) == noErr {
+        listeners.append((address, listener))
+      }
+    }
+  }
+
+  // Bluetooth devices can announce several routing changes during a single switch.
+  func settle(_ action: @escaping @MainActor () -> Void) {
+    pending?.cancel()
+    pending = Task {
+      do { try await Task.sleep(for: .milliseconds(420)) } catch { return }
+      action()
+    }
+  }
+
+  func cancel() {
+    generation += 1
+    pending?.cancel()
+    pending = nil
+    last = nil
+    onChange = nil
+    for (var address, listener) in listeners {
+      AudioObjectRemovePropertyListenerBlock(system, &address, .main, listener)
+    }
+    listeners.removeAll()
+  }
+}

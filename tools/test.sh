@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 swiftc Recognition.swift tools/ReconcileTest.swift -o build/reconcile
 build/reconcile
+swiftc -target arm64-apple-macos26 Recognition.swift Speech.swift SystemAudioTap.swift AudioRoutes.swift CaptionLayout.swift tools/LiveTest.swift -o build/liveTest
+build/liveTest
 say -v Samantha -o build/test.aiff 'Welcome to Wiz. This is a test of live captions on your computer.'
 swiftc -target arm64-apple-macos26 Recognition.swift Speech.swift SystemAudioTap.swift tools/Smoke.swift -o build/test
 for mode in --balanced --fast --standard; do

@@ -6,6 +6,23 @@ struct Problem: LocalizedError {
     init(_ message: String) { errorDescription = message }
 }
 
+// Keep a full silence tail for sentence finalization. Skip only digital zero,
+// so even quiet microphone speech passes through without a noise threshold.
+struct SilenceGate {
+    let limit: Int
+    private var silentFrames = 0
+    init(rate: Double) { limit = Int(rate * 4) }
+    mutating func accepts(_ samples: [Float]) -> Bool {
+        if samples.contains(where: { $0 != 0 }) {
+            silentFrames = 0
+            return true
+        }
+        guard silentFrames < limit else { return false }
+        silentFrames += samples.count
+        return true
+    }
+}
+
 final class Channel: @unchecked Sendable {
     let raw = AsyncStream<[Float]>.makeStream(bufferingPolicy: .bufferingNewest(256))
     let input = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(80))
@@ -81,11 +98,18 @@ final class Channel: @unchecked Sendable {
         let minimumFrames = Int(rate / (mode == .accurate ? 16 : 50))
         tasks.append(Task.detached { [chunks = raw.stream] in
             var batch = [Float]()
+            batch.reserveCapacity(minimumFrames + 1024)
+            var gate = SilenceGate(rate:rate)
+            var reusable: AVAudioPCMBuffer?
             for await chunk in chunks {
+                guard gate.accepts(chunk) else { continue }
                 batch += chunk
                 guard batch.count >= minimumFrames else { continue }
                 let n = AVAudioFrameCount(batch.count)
-                guard let src = AVAudioPCMBuffer(pcmFormat:source,frameCapacity:n),
+                if (reusable?.frameCapacity ?? 0) < n {
+                    reusable = AVAudioPCMBuffer(pcmFormat:source,frameCapacity:n)
+                }
+                guard let src = reusable,
                       let dst = AVAudioPCMBuffer(pcmFormat:target,frameCapacity:AVAudioFrameCount(ceil(Double(n)*target.sampleRate/rate))+8) else { continue }
                 src.frameLength = n
                 src.floatChannelData![0].update(from:batch,count:Int(n))
