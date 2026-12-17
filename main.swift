@@ -1,6 +1,5 @@
 import SwiftUI
 import AVFoundation
-import Carbon.HIToolbox
 
 @MainActor final class Wiz:NSObject,NSApplicationDelegate,NSMenuDelegate,NSWindowDelegate,ObservableObject {
     let names = ["Mac audio","Microphone","Mac + microphone"]
@@ -19,12 +18,12 @@ import Carbon.HIToolbox
     @Published var hover = false
     @Published var mode = UserDefaults.standard.integer(forKey:"source")
     @Published var size = UserDefaults.standard.double(forKey:"font").nonzero ?? 23
-    @Published var shade = UserDefaults.standard.double(forKey:"shade").nonzero ?? 0.48
+    @Published var shade = UserDefaults.standard.object(forKey:"shade") as? Double ?? 0.48
     var lines = ["",""] { didSet { layoutCaptions() } }
     @Published var status = ""
     @Published var hint = ""
-    var history = [String]()
-    var drafts = ["",""]
+    var history = [String]() { didSet { transcript.refresh(self) } }
+    var drafts = ["",""] { didSet { transcript.refresh(self) } }
     var hasText:Bool { !history.isEmpty || drafts.contains { !$0.isEmpty } }
     var channels = [Channel]()
     private var desktopRestart: Task<Void,Never>?
@@ -36,7 +35,14 @@ import Carbon.HIToolbox
     var running:Bool { setup != nil }
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     let panel = CaptionPanel(contentRect:NSRect(x:0,y:0,width:680,height:162),styleMask:[.borderless,.resizable,.nonactivatingPanel],backing:.buffered,defer:false)
-    var shortcut:EventHotKeyRef?
+    let preferences = Preferences()
+    let transcript = Transcript()
+    var settingsWindow: NSWindow?
+    var paused = false
+    @Published var family = UserDefaults.standard.string(forKey:"family") ?? "Rounded"
+    @Published var ink = Preferences.savedColor
+    @Published var limit = UserDefaults.standard.object(forKey:"lineLimit") as? Int ?? 3
+    @Published var timeout = UserDefaults.standard.object(forKey:"timeout") as? Int ?? 5
     func applicationDidFinishLaunching(_ notification: Notification) {
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(self, selector:#selector(sleeping), name:NSWorkspace.willSleepNotification,object:nil)
@@ -57,26 +63,29 @@ import Carbon.HIToolbox
         positionPanel()
         panel.setFrameAutosaveName("WizOverlay")
         panel.setFrameUsingName("WizOverlay")
-        panel.heightLimit = UserDefaults.standard.double(forKey:"heightLimit").nonzero ?? 190
+        panel.heightLimit = UserDefaults.standard.double(forKey:"heightLimit").nonzero ?? 1000
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
         updateIcon()
-        var spec = EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(),{ _,_,_ in
-            Task { @MainActor in (NSApp.delegate as? Wiz)?.toggle() }
-            return noErr
-        },1,&spec,nil,nil)
-        RegisterEventHotKey(UInt32(kVK_ANSI_C),UInt32(controlKey|optionKey),EventHotKeyID(signature:0x57697a31,id:1),GetApplicationEventTarget(),0,&shortcut)
+        preferences.configure()
+        NotificationCenter.default.addObserver(self, selector:#selector(displaysChanged),
+            name:NSApplication.didChangeScreenParametersNotification, object:nil)
+        workspace.addObserver(self, selector:#selector(spaceChanged), name:NSWorkspace.activeSpaceDidChangeNotification, object:nil)
+        displaysChanged()
+        if preferences.autoStart && !CommandLine.arguments.contains("--preview") {
+            start(clear:true)
+            return
+        }
         if CommandLine.arguments.contains("--preview") || !UserDefaults.standard.bool(forKey:"introduced") {
             preview()
-            lines = ["Press Control–Option–C to start captions, or use the captions bubble in the menu bar.", ""]
+            lines = ["Use the captions bubble in the menu bar to start live captions.", ""]
             UserDefaults.standard.set(true,forKey:"introduced")
         }
     }
     func updateIcon() {
-        item.button?.image = NSImage(systemSymbolName:running ? "captions.bubble.fill":"captions.bubble",accessibilityDescription:"Wiz")
-        item.button?.toolTip = running ? "Wiz • "+status : "Wiz • Captions off"
+        item.button?.image = NSImage(systemSymbolName:paused ? "pause.circle.fill" : running ? "captions.bubble.fill":"captions.bubble",accessibilityDescription:"Wiz")
+        item.button?.toolTip = paused ? "Wiz • Paused" : running ? "Wiz • "+status : "Wiz • Captions off"
     }
     func menuNeedsUpdate(_ menu:NSMenu) {
         menu.removeAllItems()
@@ -88,11 +97,16 @@ import Carbon.HIToolbox
             return entry
         }
         menu.addItem(.sectionHeader(title:"Wiz  ·  English  ·  On device"))
-        _ = add((running ? "Stop":"Start")+" captions"+(shortcut == nil ? "":"     ⌃⌥C"),#selector(toggle))
+        _ = add((running || paused ? "Stop":"Start")+" captions"+preferences.suffix(0),#selector(toggle))
+        if running || paused {
+            _ = add((paused ? "Resume":"Pause")+" captions"+preferences.suffix(1),#selector(pauseResume))
+        }
+        _ = add("Caption history…",#selector(showHistory))
         if hasText { _ = add("Save transcript…",#selector(save)) }
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title:"Audio source"))
         for i in names.indices { _ = add(names[i],#selector(selectSource),i,mode==i) }
+        if preferences.keys[2] != nil { _ = add("Cycle source"+preferences.suffix(2),#selector(cycleSource)) }
         let inputItem = add("Microphone input",#selector(noop))
         inputItem.submenu = microphoneMenu()
         menu.addItem(.separator())
@@ -108,18 +122,18 @@ import Carbon.HIToolbox
         }
         _ = add("Click-through",#selector(toggleClickThrough),-1,clickThrough)
         _ = add("Reset position and size",#selector(reset))
-        _ = add("Smaller text",#selector(changeSize),-2)
-        _ = add("Larger text",#selector(changeSize),2)
-        _ = add("Glass opacity",#selector(noop))
-        let sub = NSMenu()
-        menu.items.last!.submenu = sub
-        for (i,title) in ["Light","Medium","Dark"].enumerated() {
-            let e = sub.addItem(withTitle:title,action:#selector(changeShade),keyEquivalent:"")
-            e.tag = [20,48,78][i]
-            e.target = self
-            e.state = Int(round(shade*100)) == e.tag ? .on:.off
+        if NSScreen.screens.count > 1 {
+            let displays = NSMenu()
+            add("Move to display",#selector(noop)).submenu = displays
+            for screen in NSScreen.screens {
+                let move = displays.addItem(withTitle:screen.localizedName,action:#selector(moveDisplay),keyEquivalent:"")
+                move.target = self
+                move.representedObject = screen
+                move.state = screen == panel.screen ? .on : .off
+            }
         }
         menu.addItem(.separator())
+        _ = add("Settings…"+(preferences.available == nil ? "" : "   • Update available"),#selector(showSettings))
         _ = add("Audio permissions…",#selector(privacy))
         _ = add("Quit Wiz",#selector(quit))
     }
@@ -142,10 +156,10 @@ import Carbon.HIToolbox
         if resumeOnWake { start(clear:false) }
     }
 
-    private func layoutCaptions() {
+    func layoutCaptions() {
         let next = captionLayout.rows(lines:lines,pending:pending,width:panel.frame.width,
-            size:size,height:panel.heightLimit,combined:mode == 2,recent:recent)
-        let height = canvas.update(next, size:size, combined:mode == 2)
+            size:size,height:panel.heightLimit,combined:mode == 2,recent:recent,family:family,limit:limit)
+        let height = canvas.update(next, font:captionLayout.currentFont, ink:ink, combined:mode == 2)
         if captionHeight != height { captionHeight = height }
     }
     private var lastWidth: CGFloat = 0
@@ -158,11 +172,6 @@ import Carbon.HIToolbox
     @objc func noop() {}
     @objc func privacy() { NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!) }
     @objc func quit() { stop(); NSApp.terminate(nil) }
-    @objc func changeShade(_ sender:NSMenuItem) {
-        shade = Double(sender.tag)/100
-        UserDefaults.standard.set(shade,forKey:"shade")
-    }
-    @objc func changeSize(_ sender:NSMenuItem) { adjust(Double(sender.tag)) }
     func adjust(_ amount:Double) {
         size = min(40,max(14,size+amount))
         UserDefaults.standard.set(size,forKey:"font")
@@ -181,12 +190,12 @@ import Carbon.HIToolbox
         panel.fit(panel.measuredHeight, hovered:hover)
     }
     @objc func reset() {
-        panel.heightLimit = 190
+        panel.heightLimit = 1000
         UserDefaults.standard.removeObject(forKey:"heightLimit")
         positionPanel()
     }
     func positionPanel() {
-        guard let frame = NSScreen.main?.visibleFrame else { return }
+        guard let frame = pointerScreen?.visibleFrame else { return }
         panel.setFrame(NSRect(x:frame.midX-340,y:frame.minY+58,width:680,height:76),display:true)
         layoutCaptions()
         panel.fit(panel.measuredHeight, hovered:hover)
@@ -243,7 +252,7 @@ import Carbon.HIToolbox
     @objc func selectSource(_ sender:NSMenuItem) {
         guard mode != sender.tag else { return }
         let resume = running
-        stop()
+        if !paused { stop() }
         mode = sender.tag
         UserDefaults.standard.set(mode,forKey:"source")
         if resume { start(clear:false) }
@@ -252,12 +261,25 @@ import Carbon.HIToolbox
         let choice = Recognition.allCases[sender.tag]
         guard recognition != choice else { return }
         let resume = running
-        stop()
+        if !paused { stop() }
         recognition = choice
         UserDefaults.standard.set(choice.rawValue, forKey:"recognition")
         if resume { start(clear:false) }
     }
-    @objc func toggle() { if running { stop() } else { start(clear:true) } }
+    @objc func toggle() { if running || paused { stop() } else { start(clear:true) } }
+    @objc func pauseResume() {
+        if paused { start(clear:false) }
+        else if running {
+            stop()
+            paused = true
+            updateIcon()
+        }
+    }
+    @objc func cycleSource() {
+        let sender = NSMenuItem()
+        sender.tag = (mode + 1) % names.count
+        selectSource(sender)
+    }
     private var waitingForStart = false
     private func watchDevices(_ token:Int,clear:Bool) {
         routes.watch(mode:mode,microphoneUID:microphoneUID) { [weak self] route in
@@ -304,6 +326,7 @@ import Carbon.HIToolbox
 
     func start(clear:Bool) {
         stop()
+        if preferences.follow { spaceChanged() }
         let token = session
         watchDevices(token,clear:clear)
         waitingForStart = true
@@ -379,9 +402,13 @@ import Carbon.HIToolbox
         pending[i] = frame.pending
         lines[i] = visible
         if !panel.isVisible { panel.orderFrontRegardless() }
+        scheduleExpiry(i)
+    }
+    func scheduleExpiry(_ i:Int) {
         expiry[i]?.cancel()
+        guard timeout > 0, !lines[i].isEmpty else { return }
         expiry[i] = Task {
-            do { try await Task.sleep(for:.seconds(5)) } catch { return }
+            do { try await Task.sleep(for:.seconds(timeout)) } catch { return }
             context[i] = ""
             pending[i] = ""
             lines[i] = ""
@@ -389,6 +416,7 @@ import Carbon.HIToolbox
         }
     }
     func stop() {
+        paused = false
         routes.cancel()
         desktopRestart?.cancel()
         desktopRestart = nil
@@ -410,13 +438,14 @@ import Carbon.HIToolbox
         hover = false
         updateIcon()
     }
+    var transcriptText: String { (history+drafts.filter { !$0.isEmpty }).joined(separator:"\n") }
     @objc func save() {
         let dialog = NSSavePanel()
         dialog.nameFieldStringValue = "Wiz transcript.txt"
         dialog.allowedContentTypes = [.plainText]
         NSApp.activate(ignoringOtherApps:true)
         guard dialog.runModal() == .OK,let url = dialog.url else { return }
-        do { try (history+drafts.filter { !$0.isEmpty }).joined(separator:"\n").write(to:url,atomically:true,encoding:.utf8) }
+        do { try transcriptText.write(to:url,atomically:true,encoding:.utf8) }
         catch { NSAlert(error:error).runModal() }
     }
 }

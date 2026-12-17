@@ -109,6 +109,7 @@ final class CaptionCanvas: NSView {
     override var isFlipped: Bool { true }
     private var rows = [CaptionRow]()
     private var labels = [CaptionRow.ID: NSTextField]()
+    private var ink = NSColor.white
     private var font = CaptionLayout.font(23)
     private var combined = false
     private var contentHeight: CGFloat = 0
@@ -129,10 +130,11 @@ final class CaptionCanvas: NSView {
         }
     }
 
-    func update(_ next: [CaptionRow], size: CGFloat, combined: Bool) -> CGFloat {
-        let restyle = size != font.pointSize || combined != self.combined
+    func update(_ next: [CaptionRow], font: NSFont, ink: NSColor, combined: Bool) -> CGFloat {
+        let restyle = font != self.font || ink != self.ink || combined != self.combined
         guard restyle || rows != next else { return contentHeight }
-        if size != font.pointSize { font = CaptionLayout.font(size) }
+        self.font = font
+        self.ink = ink
         let height = ceil(font.ascender - font.descender + font.leading)
         if combined || self.combined {
             for (source, icon) in icons.enumerated() {
@@ -179,10 +181,10 @@ final class CaptionCanvas: NSView {
                 label.layer?.add(slide, forKey:"scroll")
             }
             guard restyle || previous != row else { continue }
-            let text = NSMutableAttributedString(string:row.text, attributes:[.font:font,.foregroundColor:NSColor.white])
+            let text = NSMutableAttributedString(string:row.text, attributes:[.font:font,.foregroundColor:ink])
             if !row.pending.isEmpty, row.text.hasSuffix(row.pending) {
                 let count = row.pending.utf16.count
-                text.addAttribute(.foregroundColor, value:NSColor.white.withAlphaComponent(0.69),
+                text.addAttribute(.foregroundColor, value:ink.withAlphaComponent(0.69),
                                   range:NSRange(location:text.length-count,length:count))
             }
             label.attributedStringValue = text

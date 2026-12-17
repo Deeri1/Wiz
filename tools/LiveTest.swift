@@ -39,6 +39,16 @@ import Foundation
         }
       }
     }
+    for family in ["Mono", "System", "Helvetica", "Rounded"] {
+      for limit in 1...6 {
+        let rows = layout.rows(lines: [sample, ""], pending: ["End", ""], width: 420,
+          size: 24, height: 1000, combined: false, recent: 0, family: family, limit: limit)
+        precondition(rows.count == limit && rows.last?.pending == "End")
+        let both = layout.rows(lines: [sample, sample], pending: ["", ""], width: 420,
+          size: 24, height: 1000, combined: true, recent: 1, family: family, limit: limit)
+        precondition(both.count == max(2,limit) && both.filter(\.showsIcon).count == 2)
+      }
+    }
     let inputs = [Microphone(id: 42, uid: "usb", name: "USB")]
     precondition(Microphone.resolve(uid: nil, system: 9, devices: inputs) == 9)
     precondition(Microphone.resolve(uid: "usb", system: 9, devices: inputs) == 42)

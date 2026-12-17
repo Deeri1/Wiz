@@ -13,7 +13,13 @@ struct CaptionRow: Identifiable, Equatable {
 }
 
 struct CaptionLayout {
-  static func font(_ size: CGFloat) -> NSFont {
+  static func font(_ size: CGFloat, family: String = "Rounded") -> NSFont {
+    if family == "System" { return NSFont.systemFont(ofSize: size, weight: .medium) }
+    if family == "Mono" { return NSFont.monospacedSystemFont(ofSize: size, weight: .medium) }
+    if family != "Rounded",
+       let custom = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: size) {
+      return custom
+    }
     let plain = NSFont.systemFont(ofSize: size, weight: .medium)
     guard let rounded = plain.fontDescriptor.withDesign(.rounded) else { return plain }
     return NSFont(descriptor: rounded, size: size) ?? plain
@@ -24,24 +30,26 @@ struct CaptionLayout {
     var ends = [Int]()
   }
   private var wraps = [Wrap(), Wrap()]
-  private var currentFont = font(23)
+  private(set) var currentFont = font(23)
+  private var currentFamily = "Rounded"
   private var currentWidth: CGFloat = 0
 
   // Wrap from the beginning so a new word never reflows the previous line.
   mutating func rows(
     lines: [String], pending: [String], width: CGFloat, size: CGFloat,
-    height: CGFloat, combined: Bool, recent: Int
+    height: CGFloat, combined: Bool, recent: Int, family: String = "Rounded", limit: Int = 3
   ) -> [CaptionRow] {
     let available = max(1, width - (combined ? 66 : 36))
-    if currentFont.pointSize != size || currentWidth != available {
+    if currentFont.pointSize != size || currentWidth != available || family != currentFamily {
       wraps = [Wrap(), Wrap()]
       currentWidth = available
-      if currentFont.pointSize != size { currentFont = Self.font(size) }
+      currentFamily = family
+      currentFont = Self.font(size, family: family)
     }
     let font = currentFont
     let active = lines.filter { !$0.isEmpty }.count
     let lineHeight = ceil(font.ascender - font.descender + font.leading) + 2
-    let budget = max(active, min(3, Int((height - 16) / lineHeight)))
+    let budget = max(active, min(limit, Int((height - 16) / lineHeight)))
     var groups = [[CaptionRow](), [CaptionRow]()]
     for i in lines.indices {
       let string = lines[i] as NSString
